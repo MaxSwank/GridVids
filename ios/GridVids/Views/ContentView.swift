@@ -173,7 +173,8 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(width: viewportWidth, height: rowHeight, alignment: .center)
+        .fixedSize(horizontal: true, vertical: true)
+        .frame(width: viewportWidth, height: finalHeight, alignment: .center)
         .clipped()
     }
 
@@ -284,15 +285,19 @@ private struct ScrollingWallGridView: View {
         let stripCount = engine.activeStripCount
         let perStrip = engine.itemsPerStrip
 
+        let avgRatio: CGFloat = {
+            guard engine.isFitModeEnabled, !engine.slots.isEmpty else {
+                return tileWidth / max(tileHeight, 1)
+            }
+            let sum = engine.slots.reduce(CGFloat(0)) { $0 + $1.aspectRatio }
+            return max(sum / CGFloat(engine.slots.count), 0.35)
+        }()
+
         ZStack(alignment: .topLeading) {
             if engine.scrollDirection.isHorizontal {
-                // In Fit mode for horizontal scroll, size column width to native ratio so columns sit flush with zero gaps
-                let avgRatio: CGFloat = {
-                    guard engine.isFitModeEnabled, !engine.slots.isEmpty else { return tileWidth / max(tileHeight, 1) }
-                    let sum = engine.slots.reduce(CGFloat(0)) { $0 + $1.aspectRatio }
-                    return sum / CGFloat(engine.slots.count)
-                }()
+                // In Fit mode, size column width and tile height together to maintain exact native aspect ratio
                 let effectiveColWidth = engine.isFitModeEnabled ? max(tileWidth, tileHeight * avgRatio) : tileWidth
+                let effectiveTileHeight = engine.isFitModeEnabled ? (effectiveColWidth / avgRatio) : tileHeight
 
                 ForEach(0..<stripCount, id: \.self) { strip in
                     let stripOffset = strip < scrollState.rowOffsets.count ? scrollState.rowOffsets[strip] : Double(strip)
@@ -301,7 +306,7 @@ private struct ScrollingWallGridView: View {
                             let index = strip * perStrip + itemIdx
                             if index < engine.slots.count {
                                 VideoTileView(player: engine.slots[index].activePlayer, videoGravity: .resizeAspectFill)
-                                    .frame(width: effectiveColWidth, height: tileHeight)
+                                    .frame(width: effectiveColWidth, height: effectiveTileHeight)
                                     .clipped()
                                     .contentShape(Rectangle())
                                     .onTapGesture(count: 2) {
@@ -313,29 +318,34 @@ private struct ScrollingWallGridView: View {
                             }
                         }
                     }
-                    .frame(width: effectiveColWidth, height: totalHeight)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .frame(width: effectiveColWidth, height: totalHeight, alignment: .center)
+                    .clipped()
                     .offset(x: CGFloat(stripOffset) * effectiveColWidth)
                 }
             } else {
+                // In Fit mode, compute uniform row height so rows never overlap and always preserve native ratio
+                let minHeightForFullWidth = (totalWidth / CGFloat(max(perStrip, 1))) / avgRatio
+                let effectiveRowHeight = engine.isFitModeEnabled ? max(tileHeight, minHeightForFullWidth) : tileHeight
+
                 ForEach(0..<stripCount, id: \.self) { row in
                     let rowOffset = row < scrollState.rowOffsets.count ? scrollState.rowOffsets[row] : Double(row)
                     Group {
                         if engine.isFitModeEnabled {
                             let ratios: [CGFloat] = (0..<perStrip).map { col in
                                 let idx = row * perStrip + col
-                                return idx < engine.slots.count ? engine.slots[idx].aspectRatio : (16.0 / 9.0)
+                                return idx < engine.slots.count ? engine.slots[idx].aspectRatio : avgRatio
                             }
-                            let naturalWidths = ratios.map { tileHeight * $0 }
+                            let naturalWidths = ratios.map { effectiveRowHeight * $0 }
                             let totalNatural = naturalWidths.reduce(0, +)
                             let scale = (totalNatural > 0 && totalNatural < totalWidth) ? (totalWidth / totalNatural) : 1.0
-                            let finalHeight = tileHeight * scale
 
                             HStack(spacing: 0) {
                                 ForEach(0..<perStrip, id: \.self) { col in
                                     let index = row * perStrip + col
                                     if index < engine.slots.count {
                                         VideoTileView(player: engine.slots[index].activePlayer, videoGravity: .resizeAspectFill)
-                                            .frame(width: naturalWidths[col] * scale, height: finalHeight)
+                                            .frame(width: naturalWidths[col] * scale, height: effectiveRowHeight * scale)
                                             .clipped()
                                             .contentShape(Rectangle())
                                             .onTapGesture(count: 2) {
@@ -347,7 +357,8 @@ private struct ScrollingWallGridView: View {
                                     }
                                 }
                             }
-                            .frame(width: totalWidth, height: tileHeight, alignment: .center)
+                            .fixedSize(horizontal: true, vertical: true)
+                            .frame(width: totalWidth, height: effectiveRowHeight, alignment: .center)
                             .clipped()
                         } else {
                             HStack(spacing: 0) {
@@ -370,7 +381,7 @@ private struct ScrollingWallGridView: View {
                             .frame(width: totalWidth, height: tileHeight)
                         }
                     }
-                    .offset(y: CGFloat(rowOffset) * tileHeight)
+                    .offset(y: CGFloat(rowOffset) * effectiveRowHeight)
                 }
             }
         }
