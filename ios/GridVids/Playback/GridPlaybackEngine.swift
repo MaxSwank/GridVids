@@ -405,10 +405,17 @@ final class GridPlaybackEngine {
     }
 
     func setSwapInterval(_ seconds: Double) {
-        let clamped = min(max(seconds, 2.0), 15.0)
+        let clamped = seconds <= 0 ? 0 : min(max(seconds, 2.0), 15.0)
         swapIntervalSeconds = clamped
         settings.swapIntervalSeconds = clamped
-        if isPlaying && startupTask == nil {
+        if clamped <= 0 {
+            swapLoopTask?.cancel()
+            swapLoopTask = nil
+            clearPreload()
+        } else if isPlaying && !isScrollModeEnabled && startupTask == nil {
+            if preloadedTargetSlot == nil {
+                beginPreloadingNextSwap()
+            }
             restartSwapTimer()
         }
     }
@@ -819,7 +826,7 @@ final class GridPlaybackEngine {
     /// change before any quadrant repeats) and preloads + seeks its replacement video in the background.
     private func beginPreloadingNextSwap() {
         clearPreload()
-        guard !library.isEmpty else { return }
+        guard swapIntervalSeconds > 0, !library.isEmpty else { return }
 
         let targetIndex = swapQueue.nextSlotIndex()
         guard targetIndex < slots.count else { return }
@@ -914,7 +921,9 @@ final class GridPlaybackEngine {
 
     private func restartSwapTimer() {
         swapLoopTask?.cancel()
+        swapLoopTask = nil
         let interval = swapIntervalSeconds
+        guard interval > 0 else { return }
         let generation = playbackGeneration
 
         swapLoopTask = Task { [weak self] in

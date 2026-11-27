@@ -157,7 +157,7 @@ struct ControlOverlayView: View {
                                 engine.setSwapInterval(seconds)
                             } label: {
                                 HStack {
-                                    Text("\(Int(seconds))s")
+                                    Text(seconds <= 0 ? "Off" : "\(Int(seconds))s")
                                     if Int(engine.swapIntervalSeconds) == Int(seconds) {
                                         Image(systemName: "checkmark")
                                     }
@@ -167,7 +167,7 @@ struct ControlOverlayView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "timer")
-                            Text("\(Int(engine.swapIntervalSeconds))s")
+                            Text(engine.swapIntervalSeconds <= 0 ? "Off" : "\(Int(engine.swapIntervalSeconds))s")
                                 .monospacedDigit()
                         }
                         .font(.subheadline.weight(.semibold))

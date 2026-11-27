@@ -32,7 +32,7 @@ enum ScrollDirection: String, Codable, Sendable {
 }
 
 final class SettingsStore {
-    static let swapIntervalOptions: [Double] = [2, 3, 5, 8, 10, 15]
+    static let swapIntervalOptions: [Double] = [0, 2, 3, 5, 8, 10, 15]
     static let defaultSwapInterval: Double = 10.0
 
     static let scrollSpeedOptions: [(label: String, value: Double)] = [
@@ -76,12 +76,15 @@ final class SettingsStore {
 
     var swapIntervalSeconds: Double {
         get {
+            guard defaults.object(forKey: Keys.swapIntervalSeconds) != nil else {
+                return Self.defaultSwapInterval
+            }
             let stored = defaults.double(forKey: Keys.swapIntervalSeconds)
-            guard stored >= 2.0 else { return Self.defaultSwapInterval }
-            return min(stored, 15.0)
+            if stored <= 0 { return 0 }
+            return min(max(stored, 2.0), 15.0)
         }
         set {
-            let clamped = min(max(newValue, 2.0), 15.0)
+            let clamped = newValue <= 0 ? 0 : min(max(newValue, 2.0), 15.0)
             defaults.set(clamped, forKey: Keys.swapIntervalSeconds)
         }
     }
