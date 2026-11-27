@@ -1,33 +1,72 @@
 import Foundation
 
-enum GridLayout: Int, CaseIterable, Codable, Sendable {
-    case twoByTwo = 2
-    case threeByThree = 3
+enum GridLayout: String, CaseIterable, Codable, Sendable {
+    case twoByTwo = "2x2"
+    case threeByTwo = "3x2"
+    case threeByThree = "3x3"
+    case fourByThree = "4x3"
+    case fiveByFour = "5x4"
 
-    var rows: Int { rawValue }
-    var columns: Int { rawValue }
+    var rows: Int {
+        switch self {
+        case .twoByTwo: return 2
+        case .threeByTwo: return 3
+        case .threeByThree: return 3
+        case .fourByThree: return 4
+        case .fiveByFour: return 5
+        }
+    }
+
+    var columns: Int {
+        switch self {
+        case .twoByTwo: return 2
+        case .threeByTwo: return 2
+        case .threeByThree: return 3
+        case .fourByThree: return 3
+        case .fiveByFour: return 4
+        }
+    }
+
     var slotCount: Int { rows * columns }
     var label: String { "\(rows)×\(columns)" }
 
-    var toggled: GridLayout {
-        self == .twoByTwo ? .threeByThree : .twoByTwo
+    var next: GridLayout {
+        let all = Self.allCases
+        guard let idx = all.firstIndex(of: self) else { return .twoByTwo }
+        return all[(idx + 1) % all.count]
     }
 }
 
-enum ScrollDirection: String, Codable, Sendable {
+enum ScrollDirection: String, CaseIterable, Codable, Sendable {
     case up
     case down
+    case left
+    case right
 
-    var toggled: ScrollDirection {
-        self == .up ? .down : .up
+    var isHorizontal: Bool {
+        self == .left || self == .right
+    }
+
+    var isPositiveDirection: Bool {
+        self == .down || self == .right
     }
 
     var label: String {
-        self == .up ? "Up" : "Down"
+        switch self {
+        case .up: return "Up"
+        case .down: return "Down"
+        case .left: return "Left"
+        case .right: return "Right"
+        }
     }
 
     var systemImage: String {
-        self == .up ? "arrow.up" : "arrow.down"
+        switch self {
+        case .up: return "arrow.up"
+        case .down: return "arrow.down"
+        case .left: return "arrow.left"
+        case .right: return "arrow.right"
+        }
     }
 }
 
@@ -36,7 +75,7 @@ final class SettingsStore {
     static let defaultSwapInterval: Double = 10.0
 
     static let scrollSpeedOptions: [(label: String, value: Double)] = [
-        ("Slow", 45.0),
+        ("Slow", 28.0),
         ("Medium", 85.0),
         ("Fast", 140.0),
         ("Turbo", 210.0)
@@ -52,6 +91,7 @@ final class SettingsStore {
         static let isScrollModeEnabled = "gridvids.isScrollModeEnabled"
         static let scrollSpeed = "gridvids.scrollSpeed"
         static let scrollDirection = "gridvids.scrollDirection"
+        static let isSloMoEnabled = "gridvids.isSloMoEnabled"
     }
 
     private let defaults: UserDefaults
@@ -103,8 +143,13 @@ final class SettingsStore {
 
     var gridLayout: GridLayout {
         get {
-            let raw = defaults.integer(forKey: Keys.gridLayout)
-            return GridLayout(rawValue: raw) ?? .twoByTwo
+            if let rawString = defaults.string(forKey: Keys.gridLayout),
+               let layout = GridLayout(rawValue: rawString) {
+                return layout
+            }
+            let legacyInt = defaults.integer(forKey: Keys.gridLayout)
+            if legacyInt == 3 { return .threeByThree }
+            return .twoByTwo
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.gridLayout)
@@ -151,6 +196,15 @@ final class SettingsStore {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.scrollDirection)
+        }
+    }
+
+    var isSloMoEnabled: Bool {
+        get {
+            defaults.bool(forKey: Keys.isSloMoEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.isSloMoEnabled)
         }
     }
 }

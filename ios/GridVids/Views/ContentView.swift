@@ -51,10 +51,13 @@ struct ContentView: View {
                     }
                 }
                 .onAppear {
-                    engine.updateViewportCellHeight(tileHeight)
+                    engine.updateViewportCellSize(width: tileWidth, height: tileHeight)
                 }
-                .onChange(of: tileHeight) { _, newHeight in
-                    engine.updateViewportCellHeight(newHeight)
+                .onChange(of: geo.size) { _, newSize in
+                    engine.updateViewportCellSize(
+                        width: newSize.width / CGFloat(cols),
+                        height: newSize.height / CGFloat(rows)
+                    )
                 }
             }
             .ignoresSafeArea()
@@ -236,28 +239,56 @@ private struct ScrollingWallGridView: View {
     let onSingleTap: () -> Void
 
     var body: some View {
+        let stripCount = engine.activeStripCount
+        let perStrip = engine.itemsPerStrip
+
         ZStack(alignment: .topLeading) {
-            ForEach(0..<engine.activeRowCount, id: \.self) { row in
-                let rowOffset = row < scrollState.rowOffsets.count ? scrollState.rowOffsets[row] : Double(row)
-                HStack(spacing: 0) {
-                    ForEach(0..<cols, id: \.self) { col in
-                        let index = row * cols + col
-                        if index < engine.slots.count {
-                            VideoTileView(player: engine.slots[index].activePlayer)
-                                .frame(width: tileWidth, height: tileHeight)
-                                .clipped()
-                                .contentShape(Rectangle())
-                                .onTapGesture(count: 2) {
-                                    engine.swapSlotImmediately(at: index)
-                                }
-                                .onTapGesture(count: 1) {
-                                    onSingleTap()
-                                }
+            if engine.scrollDirection.isHorizontal {
+                ForEach(0..<stripCount, id: \.self) { strip in
+                    let stripOffset = strip < scrollState.rowOffsets.count ? scrollState.rowOffsets[strip] : Double(strip)
+                    VStack(spacing: 0) {
+                        ForEach(0..<perStrip, id: \.self) { itemIdx in
+                            let index = strip * perStrip + itemIdx
+                            if index < engine.slots.count {
+                                VideoTileView(player: engine.slots[index].activePlayer)
+                                    .frame(width: tileWidth, height: tileHeight)
+                                    .clipped()
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        engine.swapSlotImmediately(at: index)
+                                    }
+                                    .onTapGesture(count: 1) {
+                                        onSingleTap()
+                                    }
+                            }
                         }
                     }
+                    .frame(width: tileWidth, height: totalHeight)
+                    .offset(x: CGFloat(stripOffset) * tileWidth)
                 }
-                .frame(width: totalWidth, height: tileHeight)
-                .offset(y: CGFloat(rowOffset) * tileHeight)
+            } else {
+                ForEach(0..<stripCount, id: \.self) { row in
+                    let rowOffset = row < scrollState.rowOffsets.count ? scrollState.rowOffsets[row] : Double(row)
+                    HStack(spacing: 0) {
+                        ForEach(0..<perStrip, id: \.self) { col in
+                            let index = row * perStrip + col
+                            if index < engine.slots.count {
+                                VideoTileView(player: engine.slots[index].activePlayer)
+                                    .frame(width: tileWidth, height: tileHeight)
+                                    .clipped()
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) {
+                                        engine.swapSlotImmediately(at: index)
+                                    }
+                                    .onTapGesture(count: 1) {
+                                        onSingleTap()
+                                    }
+                            }
+                        }
+                    }
+                    .frame(width: totalWidth, height: tileHeight)
+                    .offset(y: CGFloat(rowOffset) * tileHeight)
+                }
             }
         }
         .frame(width: totalWidth, height: totalHeight, alignment: .topLeading)

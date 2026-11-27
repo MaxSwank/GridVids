@@ -38,15 +38,31 @@ final class GridPlaybackEngine {
     private(set) var isScanning: Bool = false
     private(set) var isPreparingGrid: Bool = false
     private(set) var isMuted: Bool
+    private(set) var isSloMoEnabled: Bool
     private(set) var swapIntervalSeconds: Double
     private(set) var statusMessage: String?
 
-    var activeRowCount: Int {
-        isScrollModeEnabled ? (gridLayout.rows + 1) : gridLayout.rows
+    var playbackRate: Float {
+        isSloMoEnabled ? 0.7 : 1.0
+    }
+
+    var visibleStripCount: Int {
+        scrollDirection.isHorizontal ? gridLayout.columns : gridLayout.rows
+    }
+
+    var activeStripCount: Int {
+        isScrollModeEnabled ? (visibleStripCount + 1) : gridLayout.rows
+    }
+
+    var itemsPerStrip: Int {
+        if isScrollModeEnabled {
+            return scrollDirection.isHorizontal ? gridLayout.rows : gridLayout.columns
+        }
+        return gridLayout.columns
     }
 
     var activeSlotCount: Int {
-        activeRowCount * gridLayout.columns
+        activeStripCount * itemsPerStrip
     }
 
     private let settings: SettingsStore
@@ -67,6 +83,7 @@ final class GridPlaybackEngine {
     private var displayLink: CADisplayLink?
     private var displayLinkProxy: DisplayLinkProxy?
     private var lastDisplayLinkTimestamp: CFTimeInterval = 0
+    private var currentCellWidth: Double = 200.0
     private var currentCellHeight: Double = 360.0
 
     private var wasPlayingBeforeBackground = false
@@ -90,8 +107,10 @@ final class GridPlaybackEngine {
         self.slots = (0..<initialLayout.slotCount).map { VideoSlotController(index: $0) }
         self.swapQueue = ShuffledSlotQueue(slotCount: initialLayout.slotCount)
         self.isMuted = settings.isMuted
+        self.isSloMoEnabled = settings.isSloMoEnabled
         self.swapIntervalSeconds = settings.swapIntervalSeconds
-        self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialLayout.rows, direction: settings.scrollDirection)
+        let initialVisibleStrips = settings.scrollDirection.isHorizontal ? initialLayout.columns : initialLayout.rows
+        self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, direction: settings.scrollDirection)
 
         configureAudioSession()
     }
@@ -246,7 +265,7 @@ final class GridPlaybackEngine {
 
         swapQueue = ShuffledSlotQueue(slotCount: gridLayout.slotCount)
         swapsCompletedInCycle = 0
-        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: gridLayout.rows, direction: scrollDirection)
+        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, direction: scrollDirection)
         isPlaying = true
         isPreparingGrid = true
         updateIdleTimer()
@@ -351,7 +370,7 @@ final class GridPlaybackEngine {
 
             for slotIndex in 0..<self.slots.count {
                 if let staged = prepared[slotIndex] {
-                    self.slots[slotIndex].commit(staged, isMuted: self.isMuted, shouldPlay: false)
+                    self.slots[slotIndex].commit(staged, isMuted: self.isMuted, rate: self.playbackRate, shouldPlay: false)
                 }
             }
 
@@ -404,6 +423,13 @@ final class GridPlaybackEngine {
         slots.forEach { $0.setMuted(isMuted) }
     }
 
+    func toggleSloMo() {
+        isSloMoEnabled.toggle()
+        settings.isSloMoEnabled = isSloMoEnabled
+        let rate = playbackRate
+        slots.forEach { $0.setPlaybackRate(rate, isPlaying: isPlaying) }
+    }
+
     func setSwapInterval(_ seconds: Double) {
         let clamped = seconds <= 0 ? 0 : min(max(seconds, 2.0), 15.0)
         swapIntervalSeconds = clamped
@@ -430,7 +456,7 @@ final class GridPlaybackEngine {
             preloadedTargetSlot = nil
             manualSwapTasks[index]?.cancel()
             manualSwapTasks[index] = nil
-            slots[index].commit(ready, isMuted: isMuted, shouldPlay: isPlaying)
+            slots[index].commit(ready, isMuted: isMuted, rate: playbackRate, shouldPlay: isPlaying)
             if isPlaying {
                 beginPreloadingNextSwap()
             }
@@ -480,7 +506,7 @@ final class GridPlaybackEngine {
             self.manualSwapTasks[index] = nil
 
             if let stagedResult {
-                self.slots[index].commit(stagedResult, isMuted: self.isMuted, shouldPlay: self.isPlaying)
+                self.slots[index].commit(stagedResult, isMuted: self.isMuted, rate: self.playbackRate, shouldPlay: self.isPlaying)
             }
         }
     }
@@ -502,7 +528,7 @@ final class GridPlaybackEngine {
         scrollRowRecycleTasks.values.forEach { $0.cancel() }
         scrollRowRecycleTasks.removeAll()
 
-        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: gridLayout.rows, direction: scrollDirection)
+        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, direction: scrollDirection)
 
         let targetCount = activeSlotCount
         if slots.count > targetCount {
@@ -527,16 +553,38 @@ final class GridPlaybackEngine {
         settings.scrollSpeed = clamped
     }
 
-    func toggleScrollDirection() {
-        scrollDirection = scrollDirection.toggled
-        settings.scrollDirection = scrollDirection
+    func setScrollDirection(_ newDirection: ScrollDirection) {
+        guard newDirection != scrollDirection else { return }
+        let axisChanged = newDirection.isHorizontal != scrollDirection.isHorizontal
+        let oldSlotCount = activeSlotCount
+        scrollDirection = newDirection
+        settings.scrollDirection = newDirection
+        if axisChanged {
+            scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, direction: newDirection)
+            if isScrollModeEnabled && activeSlotCount != oldSlotCount {
+                let targetCount = activeSlotCount
+                if slots.count > targetCount {
+                    for idx in targetCount..<slots.count {
+                        slots[idx].stop()
+                    }
+                    slots = Array(slots.prefix(targetCount))
+                } else {
+                    for idx in slots.count..<targetCount {
+                        slots.append(VideoSlotController(index: idx))
+                    }
+                }
+                if isPlaying && !library.isEmpty {
+                    startGridPlayback()
+                }
+            }
+        }
     }
 
-    func updateViewportCellHeight(_ height: CGFloat) {
-        let safe = Double(height)
-        if safe > 40 {
-            currentCellHeight = safe
-        }
+    func updateViewportCellSize(width: CGFloat, height: CGFloat) {
+        let safeW = Double(width)
+        let safeH = Double(height)
+        if safeW > 40 { currentCellWidth = safeW }
+        if safeH > 40 { currentCellHeight = safeH }
     }
 
     func setGridLayout(_ newLayout: GridLayout) {
@@ -558,7 +606,7 @@ final class GridPlaybackEngine {
         scrollRowRecycleTasks.removeAll()
         swapQueue = ShuffledSlotQueue(slotCount: newLayout.slotCount)
         swapsCompletedInCycle = 0
-        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: newLayout.rows, direction: scrollDirection)
+        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, direction: scrollDirection)
 
         if isScrollModeEnabled {
             if newCount < oldCount {
@@ -648,11 +696,11 @@ final class GridPlaybackEngine {
     // MARK: - Scrolling Wall DisplayLink & Row Recycling
 
     private static func initialScrollOffsets(visibleRows: Int, direction: ScrollDirection) -> [Double] {
-        let totalRows = visibleRows + 1
-        if direction == .down {
-            return (0..<totalRows).map { Double($0 - 1) }
+        let totalStrips = visibleRows + 1
+        if direction.isPositiveDirection {
+            return (0..<totalStrips).map { Double($0 - 1) }
         } else {
-            return (0..<totalRows).map { Double($0) }
+            return (0..<totalStrips).map { Double($0) }
         }
     }
 
@@ -688,50 +736,53 @@ final class GridPlaybackEngine {
         let dt = min(max(link.timestamp - lastDisplayLinkTimestamp, 0), 0.05)
         lastDisplayLinkTimestamp = link.timestamp
 
-        let deltaRows = (scrollSpeed * dt) / max(currentCellHeight, 60.0)
-        let signedDelta = (scrollDirection == .down) ? deltaRows : -deltaRows
-        let visibleRows = Double(gridLayout.rows)
+        let cellSpan = scrollDirection.isHorizontal ? currentCellWidth : currentCellHeight
+        let deltaStrips = (scrollSpeed * dt) / max(cellSpan, 60.0)
+        let signedDelta = scrollDirection.isPositiveDirection ? deltaStrips : -deltaStrips
+        let visibleStrips = Double(scrollDirection.isHorizontal ? gridLayout.columns : gridLayout.rows)
 
         var updated = scrollState.rowOffsets
-        guard updated.count == activeRowCount else { return }
+        guard updated.count == activeStripCount else { return }
 
         for i in 0..<updated.count {
             updated[i] += signedDelta
         }
 
-        var rowsToRecycle: [Int] = []
-        if scrollDirection == .up {
+        var stripsToRecycle: [Int] = []
+        if !scrollDirection.isPositiveDirection {
+            // Up or Left: exits at <= -1.0, wraps to far edge
             for i in 0..<updated.count where updated[i] <= -1.0 {
-                let maxOffset = updated.max() ?? visibleRows
+                let maxOffset = updated.max() ?? visibleStrips
                 updated[i] = maxOffset + 1.0
-                rowsToRecycle.append(i)
+                stripsToRecycle.append(i)
             }
         } else {
-            for i in 0..<updated.count where updated[i] >= visibleRows {
+            // Down or Right: exits at >= visibleStrips, wraps to near edge
+            for i in 0..<updated.count where updated[i] >= visibleStrips {
                 let minOffset = updated.min() ?? 0.0
                 updated[i] = minOffset - 1.0
-                rowsToRecycle.append(i)
+                stripsToRecycle.append(i)
             }
         }
 
         scrollState.rowOffsets = updated
 
-        for row in rowsToRecycle {
-            recycleScrollRow(row)
+        for strip in stripsToRecycle {
+            recycleScrollRow(strip)
         }
     }
 
     private func recycleScrollRow(_ rowIndex: Int) {
         guard !library.isEmpty else { return }
-        let cols = gridLayout.columns
-        let startSlot = rowIndex * cols
-        let endSlot = min(startSlot + cols, slots.count)
+        let stripSize = itemsPerStrip
+        let startSlot = rowIndex * stripSize
+        let endSlot = min(startSlot + stripSize, slots.count)
         guard startSlot < endSlot else { return }
 
         scrollRowRecycleTasks[rowIndex]?.cancel()
 
         let activeIDs = Set(slots.compactMap { $0.currentItem?.id })
-        let candidates = library.pickRandomItems(count: min(library.count, cols * 3), excluding: activeIDs)
+        let candidates = library.pickRandomItems(count: min(library.count, stripSize * 3), excluding: activeIDs)
         guard !candidates.isEmpty else { return }
 
         let generation = playbackGeneration
@@ -743,12 +794,12 @@ final class GridPlaybackEngine {
             var skippedIDs: [String] = []
 
             await withTaskGroup(of: (Int, StagedSlotPlayback?, [String]).self) { group in
-                for col in 0..<(endSlot - startSlot) {
-                    let slotIndex = startSlot + col
-                    let primary = candidates[col % candidates.count]
+                for itemIdx in 0..<(endSlot - startSlot) {
+                    let slotIndex = startSlot + itemIdx
+                    let primary = candidates[itemIdx % candidates.count]
                     var list = [primary]
-                    if candidates.count > cols {
-                        for extra in stride(from: cols + col, to: candidates.count, by: cols) {
+                    if candidates.count > stripSize {
+                        for extra in stride(from: stripSize + itemIdx, to: candidates.count, by: stripSize) {
                             list.append(candidates[extra])
                         }
                     }
@@ -794,7 +845,7 @@ final class GridPlaybackEngine {
             self.scrollRowRecycleTasks[rowIndex] = nil
 
             for (slotIndex, staged) in prepared where slotIndex < self.slots.count {
-                self.slots[slotIndex].commit(staged, isMuted: self.isMuted, shouldPlay: self.isPlaying)
+                self.slots[slotIndex].commit(staged, isMuted: self.isMuted, rate: self.playbackRate, shouldPlay: self.isPlaying)
             }
         }
     }
@@ -901,7 +952,7 @@ final class GridPlaybackEngine {
         preloadedTargetSlot = nil
 
         if let staged {
-            slots[targetIndex].commit(staged, isMuted: isMuted, shouldPlay: true)
+            slots[targetIndex].commit(staged, isMuted: isMuted, rate: playbackRate, shouldPlay: true)
             swapsCompletedInCycle += 1
 
             // If Auto Grid Swap is enabled and every tile in the current grid has been replaced,
@@ -909,7 +960,7 @@ final class GridPlaybackEngine {
             if swapsCompletedInCycle >= gridLayout.slotCount {
                 swapsCompletedInCycle = 0
                 if isAutoGridSwapEnabled {
-                    setGridLayout(gridLayout.toggled)
+                    setGridLayout(gridLayout.next)
                     return
                 }
             }

@@ -78,7 +78,7 @@ final class VideoSlotController: Identifiable {
             guard !Task.isCancelled else { return nil }
 
             let playerItem = AVPlayerItem(asset: asset)
-            playerItem.preferredForwardBufferDuration = 1.5
+            playerItem.preferredForwardBufferDuration = 1.0
 
             // Disable any embedded closed captions / subtitle tracks
             if let legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible) {
@@ -136,9 +136,10 @@ final class VideoSlotController: Identifiable {
     }
 
     /// Atomically swaps a preloaded player into the visible tile and tears down the previous one.
-    func commit(_ staged: StagedSlotPlayback, isMuted: Bool, shouldPlay: Bool) {
+    func commit(_ staged: StagedSlotPlayback, isMuted: Bool, rate: Float = 1.0, shouldPlay: Bool) {
         let newObserver = staged.takeEndObserver()
         staged.player.isMuted = isMuted
+        staged.player.defaultRate = rate
 
         let oldPlayer = activePlayer
         let oldObserver = activeEndObserver
@@ -156,6 +157,14 @@ final class VideoSlotController: Identifiable {
 
     func setMuted(_ muted: Bool) {
         activePlayer?.isMuted = muted
+    }
+
+    func setPlaybackRate(_ rate: Float, isPlaying: Bool) {
+        guard let player = activePlayer else { return }
+        player.defaultRate = rate
+        if isPlaying {
+            player.rate = rate
+        }
     }
 
     func play() {

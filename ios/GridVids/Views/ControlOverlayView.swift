@@ -42,6 +42,24 @@ struct ControlOverlayView: View {
                 }
 
                 Spacer()
+
+                Button {
+                    onUserInteraction()
+                    engine.toggleSloMo()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "tortoise.fill")
+                        Text("Slo-mo")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(engine.isSloMoEnabled ? .black : .white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(
+                        engine.isSloMoEnabled ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial),
+                        in: Capsule()
+                    )
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -65,9 +83,20 @@ struct ControlOverlayView: View {
                     .frame(height: 22)
                     .overlay(.white.opacity(0.25))
 
-                Button {
-                    onUserInteraction()
-                    engine.setGridLayout(engine.gridLayout.toggled)
+                Menu {
+                    ForEach(GridLayout.allCases, id: \.self) { layout in
+                        Button {
+                            onUserInteraction()
+                            engine.setGridLayout(layout)
+                        } label: {
+                            HStack {
+                                Text(layout.label)
+                                if engine.gridLayout == layout {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: engine.gridLayout == .twoByTwo ? "square.grid.2x2" : "square.grid.3x3")
@@ -136,9 +165,20 @@ struct ControlOverlayView: View {
                         .frame(height: 22)
                         .overlay(.white.opacity(0.25))
 
-                    Button {
-                        onUserInteraction()
-                        engine.toggleScrollDirection()
+                    Menu {
+                        ForEach(ScrollDirection.allCases, id: \.self) { direction in
+                            Button {
+                                onUserInteraction()
+                                engine.setScrollDirection(direction)
+                            } label: {
+                                HStack {
+                                    Label(direction.label, systemImage: direction.systemImage)
+                                    if engine.scrollDirection == direction {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: engine.scrollDirection.systemImage)
