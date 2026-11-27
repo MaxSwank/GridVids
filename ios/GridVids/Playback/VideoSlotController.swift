@@ -76,8 +76,14 @@ final class VideoSlotController: Identifiable {
 
             let stagedPlayer = AVQueuePlayer()
             stagedPlayer.isMuted = isMuted
+            stagedPlayer.appliesMediaSelectionCriteriaAutomatically = false
             stagedPlayer.automaticallyWaitsToMinimizeStalling = false
             stagedPlayer.actionAtItemEnd = .none
+
+            // Disable any embedded closed captions / subtitle tracks
+            if let legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible) {
+                templateItem.select(nil, in: legibleGroup)
+            }
 
             let stagedLooper = AVPlayerLooper(player: stagedPlayer, templateItem: templateItem)
 
@@ -94,6 +100,12 @@ final class VideoSlotController: Identifiable {
                 return nil
             }
 
+            // Also ensure the active replica item created by AVPlayerLooper has captions disabled
+            if let currentItem = stagedPlayer.currentItem,
+               let legibleGroup = try? await currentItem.asset.loadMediaSelectionGroup(for: .legible) {
+                currentItem.select(nil, in: legibleGroup)
+            }
+
             if startSeconds > 0.25 {
                 let seekTime = CMTime(seconds: startSeconds, preferredTimescale: 600)
                 let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
@@ -107,6 +119,8 @@ final class VideoSlotController: Identifiable {
 
             stagedPlayer.pause()
             return StagedSlotPlayback(item: item, player: stagedPlayer, looper: stagedLooper)
+        } catch PhotoLibraryError.iCloudOnly {
+            return nil
         } catch {
             print("[GridVids] Failed to prepare \(item.displayName): \(error.localizedDescription)")
             return nil

@@ -41,6 +41,20 @@ final class GridVidsTests: XCTestCase {
         }
     }
 
+    func testShuffledSlotQueueVisitsAllNineSlotsBeforeRepeating() {
+        var queue = ShuffledSlotQueue(slotCount: 9)
+        var previousLast: Int?
+
+        for _ in 0..<5 {
+            let cycle = (0..<9).map { _ in queue.nextSlotIndex() }
+            XCTAssertEqual(Set(cycle), Set(0..<9))
+            if let prev = previousLast {
+                XCTAssertNotEqual(prev, cycle.first)
+            }
+            previousLast = cycle.last
+        }
+    }
+
     func testRandomStartCalculatorClampsShortVideosAndPartitionsInstances() {
         XCTAssertEqual(RandomStartCalculator.startSeconds(duration: 4.0, randomUnit: 0.5), 0)
 

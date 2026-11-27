@@ -16,27 +16,27 @@ struct ContentView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // Adaptive edge-to-edge 2x2 grid (iPhone, iPad, iPhone Duo, portrait & landscape)
+            // Adaptive edge-to-edge 2x2 or 3x3 grid (iPhone, iPad, iPhone Duo, portrait & landscape)
             GeometryReader { geo in
-                let tileWidth = geo.size.width / 2.0
-                let tileHeight = geo.size.height / 2.0
+                let rows = engine.gridLayout.rows
+                let cols = engine.gridLayout.columns
+                let tileWidth = geo.size.width / CGFloat(cols)
+                let tileHeight = geo.size.height / CGFloat(rows)
 
                 VStack(spacing: 0) {
-                    HStack(spacing: 0) {
-                        tileCell(index: 0, width: tileWidth, height: tileHeight)
-                        tileCell(index: 1, width: tileWidth, height: tileHeight)
-                    }
-                    HStack(spacing: 0) {
-                        tileCell(index: 2, width: tileWidth, height: tileHeight)
-                        tileCell(index: 3, width: tileWidth, height: tileHeight)
+                    ForEach(0..<rows, id: \.self) { row in
+                        HStack(spacing: 0) {
+                            ForEach(0..<cols, id: \.self) { col in
+                                let index = row * cols + col
+                                if index < engine.slots.count {
+                                    tileCell(index: index, width: tileWidth, height: tileHeight)
+                                }
+                            }
+                        }
                     }
                 }
             }
             .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture {
-                toggleControls()
-            }
 
             // Empty / Loading / Error state
             if engine.isScanning || engine.isPreparingGrid {
@@ -118,6 +118,13 @@ struct ContentView: View {
         VideoTileView(player: engine.slots[index].activePlayer)
             .frame(width: width, height: height)
             .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                engine.swapSlotImmediately(at: index)
+            }
+            .onTapGesture(count: 1) {
+                toggleControls()
+            }
     }
 
     private var emptyStateView: some View {

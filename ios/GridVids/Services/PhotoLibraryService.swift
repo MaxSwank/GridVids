@@ -98,12 +98,14 @@ final class PhotoLibraryService {
     }
 
     func fetchVideos(inAlbumID albumID: String) async -> [VideoItem] {
-        await Task.detached(priority: .userInitiated) {
+        // 1. Collect candidate PHAssets synchronously off the main thread
+        let assets: [PHAsset] = await Task.detached(priority: .userInitiated) {
             let fetchResult: PHFetchResult<PHAsset>
 
             if albumID == VideoSource.allVideosAlbumID {
                 let options = PHFetchOptions()
                 options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+                options.includeAssetSourceTypes = [.typeUserLibrary, .typeiTunesSynced]
                 fetchResult = PHAsset.fetchAssets(with: .video, options: options)
             } else {
                 let collections = PHAssetCollection.fetchAssetCollections(
@@ -115,16 +117,108 @@ final class PhotoLibraryService {
                 }
                 let options = PHFetchOptions()
                 options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue)
+                options.includeAssetSourceTypes = [.typeUserLibrary, .typeiTunesSynced]
                 fetchResult = PHAsset.fetchAssets(in: collection, options: options)
             }
 
-            var items: [VideoItem] = []
-            items.reserveCapacity(fetchResult.count)
+            var collected: [PHAsset] = []
+            collected.reserveCapacity(fetchResult.count)
             fetchResult.enumerateObjects { asset, _, _ in
-                items.append(.photoAsset(localIdentifier: asset.localIdentifier))
+                collected.append(asset)
             }
-            return items
+            return collected
         }.value
+
+        guard !assets.isEmpty else { return [] }
+
+        // 2. Filter to strictly locally stored videos using bounded concurrent checks (no iCloud downloads)
+        let maxConcurrency = 16
+        var localItems: [VideoItem] = []
+        localItems.reserveCapacity(assets.count)
+
+        await withTaskGroup(of: VideoItem?.self) { group in
+            var nextIndex = 0
+
+            func enqueueNext() {
+                guard nextIndex < assets.count else { return }
+                let asset = assets[nextIndex]
+                nextIndex += 1
+                group.addTask {
+                    let isLocal = await Self.isVideoLocallyAvailable(asset)
+                    return isLocal ? .photoAsset(localIdentifier: asset.localIdentifier) : nil
+                }
+            }
+
+            for _ in 0..<min(maxConcurrency, assets.count) {
+                enqueueNext()
+            }
+
+            for await result in group {
+                if let item = result {
+                    localItems.append(item)
+                }
+                enqueueNext()
+            }
+        }
+
+        return localItems
+    }
+
+    private static func isVideoLocallyAvailable(_ asset: PHAsset) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let options = PHVideoRequestOptions()
+            options.isNetworkAccessAllowed = false
+            options.deliveryMode = .fastFormat
+            options.version = .current
+
+            let lock = NSLock()
+            var hasResumed = false
+            var requestID: PHImageRequestID = PHInvalidImageRequestID
+
+            func finish(_ isLocal: Bool) {
+                lock.lock()
+                guard !hasResumed else {
+                    lock.unlock()
+                    return
+                }
+                hasResumed = true
+                let idToCancel = requestID
+                lock.unlock()
+
+                if !isLocal && idToCancel != PHInvalidImageRequestID {
+                    PHImageManager.default().cancelImageRequest(idToCancel)
+                }
+                continuation.resume(returning: isLocal)
+            }
+
+            let id = PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, info in
+                if avAsset != nil {
+                    finish(true)
+                    return
+                }
+                let isInCloud = (info?[PHImageResultIsInCloudKey] as? Bool) ?? false
+                if isInCloud {
+                    finish(false)
+                    return
+                }
+                let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                if isDegraded {
+                    return
+                }
+                finish(false)
+            }
+
+            lock.lock()
+            requestID = id
+            let alreadyDone = hasResumed
+            lock.unlock()
+
+            if !alreadyDone {
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1.5) {
+                    finish(false)
+                }
+            }
+        }
     }
 
     func loadLocalAVAsset(for localIdentifier: String, timeoutSeconds: Double = 2.5) async throws -> AVAsset {

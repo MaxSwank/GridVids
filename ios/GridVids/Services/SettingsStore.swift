@@ -1,13 +1,29 @@
 import Foundation
 
+enum GridLayout: Int, CaseIterable, Codable, Sendable {
+    case twoByTwo = 2
+    case threeByThree = 3
+
+    var rows: Int { rawValue }
+    var columns: Int { rawValue }
+    var slotCount: Int { rows * columns }
+    var label: String { "\(rows)×\(columns)" }
+
+    var toggled: GridLayout {
+        self == .twoByTwo ? .threeByThree : .twoByTwo
+    }
+}
+
 final class SettingsStore {
-    static let swapIntervalOptions: [Double] = [3, 5, 8, 10, 15, 20, 30, 60]
+    static let swapIntervalOptions: [Double] = [2, 3, 5, 8, 10, 15]
     static let defaultSwapInterval: Double = 10.0
 
     private enum Keys {
         static let lastSource = "gridvids.lastSource"
         static let swapIntervalSeconds = "gridvids.swapIntervalSeconds"
         static let isMuted = "gridvids.isMuted"
+        static let gridLayout = "gridvids.gridLayout"
+        static let isAutoGridSwapEnabled = "gridvids.isAutoGridSwapEnabled"
     }
 
     private let defaults: UserDefaults
@@ -33,10 +49,11 @@ final class SettingsStore {
     var swapIntervalSeconds: Double {
         get {
             let stored = defaults.double(forKey: Keys.swapIntervalSeconds)
-            return stored >= 2.0 ? stored : Self.defaultSwapInterval
+            guard stored >= 2.0 else { return Self.defaultSwapInterval }
+            return min(stored, 15.0)
         }
         set {
-            let clamped = min(max(newValue, 2.0), 120.0)
+            let clamped = min(max(newValue, 2.0), 15.0)
             defaults.set(clamped, forKey: Keys.swapIntervalSeconds)
         }
     }
@@ -50,6 +67,25 @@ final class SettingsStore {
         }
         set {
             defaults.set(newValue, forKey: Keys.isMuted)
+        }
+    }
+
+    var gridLayout: GridLayout {
+        get {
+            let raw = defaults.integer(forKey: Keys.gridLayout)
+            return GridLayout(rawValue: raw) ?? .twoByTwo
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.gridLayout)
+        }
+    }
+
+    var isAutoGridSwapEnabled: Bool {
+        get {
+            defaults.bool(forKey: Keys.isAutoGridSwapEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.isAutoGridSwapEnabled)
         }
     }
 }

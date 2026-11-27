@@ -8,11 +8,11 @@ import UIKit
 @MainActor
 @Observable
 final class GridPlaybackEngine {
-    static let gridSlotCount = 4
-
-    let slots: [VideoSlotController]
+    private(set) var slots: [VideoSlotController]
     let photoService: PhotoLibraryService
 
+    private(set) var gridLayout: GridLayout
+    private(set) var isAutoGridSwapEnabled: Bool
     private(set) var currentSourceName: String?
     private(set) var videoCount: Int = 0
     private(set) var isPlaying: Bool = false
@@ -25,12 +25,14 @@ final class GridPlaybackEngine {
     private let settings: SettingsStore
     private let folderScanner: FileFolderScanner
     private let library: VideoLibrary
-    private var swapQueue = ShuffledSlotQueue(slotCount: gridSlotCount)
+    private var swapQueue: ShuffledSlotQueue
+    private var swapsCompletedInCycle: Int = 0
 
     private var playbackGeneration: UInt64 = 0
     private var startupTask: Task<Void, Never>?
     private var swapLoopTask: Task<Void, Never>?
     private var preloadTask: Task<StagedSlotPlayback?, Never>?
+    private var manualSwapTasks: [Int: Task<Void, Never>] = [:]
     private var preloadedTargetSlot: Int?
     private var preloadedPlayback: StagedSlotPlayback?
 
@@ -46,7 +48,11 @@ final class GridPlaybackEngine {
         self.folderScanner = folderScanner
         self.photoService = photoService
         self.library = library
-        self.slots = (0..<Self.gridSlotCount).map { VideoSlotController(index: $0) }
+        let initialLayout = settings.gridLayout
+        self.gridLayout = initialLayout
+        self.isAutoGridSwapEnabled = settings.isAutoGridSwapEnabled
+        self.slots = (0..<initialLayout.slotCount).map { VideoSlotController(index: $0) }
+        self.swapQueue = ShuffledSlotQueue(slotCount: initialLayout.slotCount)
         self.isMuted = settings.isMuted
         self.swapIntervalSeconds = settings.swapIntervalSeconds
 
@@ -185,31 +191,33 @@ final class GridPlaybackEngine {
         playbackGeneration &+= 1
         let generation = playbackGeneration
 
-        swapQueue.reset()
+        let slotCount = gridLayout.slotCount
+        swapQueue = ShuffledSlotQueue(slotCount: slotCount)
+        swapsCompletedInCycle = 0
         isPlaying = true
         isPreparingGrid = true
         updateIdleTimer()
 
         // Pick a generous candidate pool so each slot can immediately skip iCloud-only or unreadable items
-        let candidateCount = min(library.count, Self.gridSlotCount * 4)
-        let candidates = library.pickRandomItems(count: max(Self.gridSlotCount, candidateCount))
-        let instanceCounts = Dictionary(grouping: candidates.prefix(Self.gridSlotCount), by: \.id).mapValues(\.count)
+        let candidateCount = min(library.count, slotCount * 3)
+        let candidates = library.pickRandomItems(count: max(slotCount, candidateCount))
+        let instanceCounts = Dictionary(grouping: candidates.prefix(slotCount), by: \.id).mapValues(\.count)
         var instanceIndices: [String: [Int]] = [:]
         for (id, count) in instanceCounts {
             instanceIndices[id] = Array(0..<count).shuffled()
         }
 
-        // Partition candidates across the 4 slots (primary + fallback candidates per slot)
-        var slotCandidates: [[(item: VideoItem, total: Int, idx: Int)]] = Array(repeating: [], count: Self.gridSlotCount)
-        for slotIndex in 0..<Self.gridSlotCount where slotIndex < candidates.count {
+        // Partition candidates across all active slots (primary + fallback candidates per slot)
+        var slotCandidates: [[(item: VideoItem, total: Int, idx: Int)]] = Array(repeating: [], count: slotCount)
+        for slotIndex in 0..<slotCount where slotIndex < candidates.count {
             let primary = candidates[slotIndex]
             let total = instanceCounts[primary.id] ?? 1
             let idx = instanceIndices[primary.id]?.popLast() ?? 0
             slotCandidates[slotIndex].append((primary, total, idx))
         }
-        if candidates.count > Self.gridSlotCount {
-            for extraIdx in Self.gridSlotCount..<candidates.count {
-                let targetSlot = extraIdx % Self.gridSlotCount
+        if candidates.count > slotCount {
+            for extraIdx in slotCount..<candidates.count {
+                let targetSlot = extraIdx % slotCount
                 slotCandidates[targetSlot].append((candidates[extraIdx], 1, 0))
             }
         }
@@ -217,15 +225,15 @@ final class GridPlaybackEngine {
         let muted = isMuted
         let service = photoService
 
-        // Prepare all 4 slots in parallel (strictly local-only; skip any cloud-only or unreadable items),
-        // then start all 4 simultaneously
+        // Prepare all slots in parallel (strictly local-only; skip any cloud-only or unreadable items),
+        // then start all slots simultaneously
         startupTask = Task { [weak self] in
             guard let self else { return }
 
             var prepared: [Int: StagedSlotPlayback] = [:]
             var failedIDs: [String] = []
             await withTaskGroup(of: (Int, StagedSlotPlayback?, [String]).self) { group in
-                for slotIndex in 0..<Self.gridSlotCount {
+                for slotIndex in 0..<slotCount {
                     let list = slotCandidates[slotIndex]
                     group.addTask {
                         var skipped: [String] = []
@@ -323,11 +331,118 @@ final class GridPlaybackEngine {
     }
 
     func setSwapInterval(_ seconds: Double) {
-        let clamped = min(max(seconds, 2.0), 120.0)
+        let clamped = min(max(seconds, 2.0), 15.0)
         swapIntervalSeconds = clamped
         settings.swapIntervalSeconds = clamped
         if isPlaying && startupTask == nil {
             restartSwapTimer()
+        }
+    }
+
+    func swapSlotImmediately(at index: Int) {
+        guard index >= 0, index < slots.count, !library.isEmpty else { return }
+
+        // If this tile is already preloaded and ready, commit it instantaneously
+        if preloadedTargetSlot == index, let ready = preloadedPlayback {
+            preloadedPlayback = nil
+            preloadTask = nil
+            preloadedTargetSlot = nil
+            manualSwapTasks[index]?.cancel()
+            manualSwapTasks[index] = nil
+            slots[index].commit(ready, isMuted: isMuted, shouldPlay: isPlaying)
+            if isPlaying {
+                beginPreloadingNextSwap()
+            }
+            return
+        }
+
+        manualSwapTasks[index]?.cancel()
+
+        var excludedIDs = Set(slots.compactMap { $0.currentItem?.id })
+        if let preloadedID = preloadedPlayback?.item.id {
+            excludedIDs.insert(preloadedID)
+        }
+        let candidates = library.pickRandomItems(count: min(library.count, 5), excluding: excludedIDs)
+        guard !candidates.isEmpty else { return }
+
+        let generation = playbackGeneration
+        let muted = isMuted
+        let service = photoService
+
+        manualSwapTasks[index] = Task { [weak self] in
+            var stagedResult: StagedSlotPlayback?
+            var skippedIDs: [String] = []
+            for candidate in candidates {
+                if Task.isCancelled { break }
+                if let staged = await VideoSlotController.prepareStaged(
+                    item: candidate,
+                    totalInstances: 1,
+                    instanceIndex: 0,
+                    isMuted: muted,
+                    photoService: service
+                ) {
+                    stagedResult = staged
+                    break
+                }
+                skippedIDs.append(candidate.id)
+            }
+
+            guard let self, !Task.isCancelled, self.playbackGeneration == generation, index < self.slots.count else {
+                stagedResult?.discard()
+                return
+            }
+
+            for badID in skippedIDs {
+                self.library.removeItem(id: badID)
+            }
+            self.videoCount = self.library.count
+            self.manualSwapTasks[index] = nil
+
+            if let stagedResult {
+                self.slots[index].commit(stagedResult, isMuted: self.isMuted, shouldPlay: self.isPlaying)
+            }
+        }
+    }
+
+    func toggleAutoGridSwap() {
+        isAutoGridSwapEnabled.toggle()
+        settings.isAutoGridSwapEnabled = isAutoGridSwapEnabled
+    }
+
+    func setGridLayout(_ newLayout: GridLayout) {
+        guard newLayout != gridLayout else { return }
+
+        let oldCount = slots.count
+        let newCount = newLayout.slotCount
+        let wasPlaying = isPlaying
+
+        gridLayout = newLayout
+        settings.gridLayout = newLayout
+        playbackGeneration &+= 1
+        swapLoopTask?.cancel()
+        swapLoopTask = nil
+        clearPreload()
+        swapQueue = ShuffledSlotQueue(slotCount: newCount)
+        swapsCompletedInCycle = 0
+
+        if newCount < oldCount {
+            // Immediately release excess players to free hardware decoders
+            for idx in newCount..<oldCount {
+                slots[idx].stop()
+            }
+            slots = Array(slots.prefix(newCount))
+            if wasPlaying && startupTask == nil {
+                beginPreloadingNextSwap()
+                restartSwapTimer()
+            }
+        } else {
+            // Expand to new slot count and start all tiles together
+            for idx in oldCount..<newCount {
+                slots.append(VideoSlotController(index: idx))
+            }
+            if !library.isEmpty && wasPlaying {
+                startGridPlayback()
+            }
         }
     }
 
@@ -380,6 +495,8 @@ final class GridPlaybackEngine {
         startupTask = nil
         swapLoopTask?.cancel()
         swapLoopTask = nil
+        manualSwapTasks.values.forEach { $0.cancel() }
+        manualSwapTasks.removeAll()
         clearPreload()
     }
 
@@ -471,6 +588,17 @@ final class GridPlaybackEngine {
 
         if let staged {
             slots[targetIndex].commit(staged, isMuted: isMuted, shouldPlay: true)
+            swapsCompletedInCycle += 1
+
+            // If Auto Grid Swap is enabled and every tile in the current grid has been replaced,
+            // switch between 2x2 and 3x3 now
+            if swapsCompletedInCycle >= gridLayout.slotCount {
+                swapsCompletedInCycle = 0
+                if isAutoGridSwapEnabled {
+                    setGridLayout(gridLayout.toggled)
+                    return
+                }
+            }
         }
 
         // Immediately start preloading the next quadrant so it's ready for the next tick

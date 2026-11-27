@@ -49,7 +49,7 @@ struct ControlOverlayView: View {
             Spacer()
 
             // Bottom bar: playback controls
-            HStack(spacing: 16) {
+            HStack(spacing: 10) {
                 Button {
                     onUserInteraction()
                     engine.togglePlayPause()
@@ -97,6 +97,47 @@ struct ControlOverlayView: View {
 
                 Button {
                     onUserInteraction()
+                    engine.setGridLayout(engine.gridLayout.toggled)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: engine.gridLayout == .twoByTwo ? "square.grid.2x2" : "square.grid.3x3")
+                        Text(engine.gridLayout.label)
+                            .monospacedDigit()
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                }
+
+                Divider()
+                    .frame(height: 22)
+                    .overlay(.white.opacity(0.25))
+
+                Button {
+                    onUserInteraction()
+                    engine.toggleAutoGridSwap()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Text("Swap")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(engine.isAutoGridSwapEnabled ? .black : .white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        engine.isAutoGridSwapEnabled ? Color.white : Color.clear,
+                        in: Capsule()
+                    )
+                }
+
+                Divider()
+                    .frame(height: 22)
+                    .overlay(.white.opacity(0.25))
+
+                Button {
+                    onUserInteraction()
                     engine.toggleMute()
                 } label: {
                     Image(systemName: engine.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
@@ -105,7 +146,7 @@ struct ControlOverlayView: View {
                         .foregroundStyle(engine.isMuted ? .white.opacity(0.75) : .white)
                 }
             }
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(.ultraThinMaterial, in: Capsule())
             .environment(\.colorScheme, .dark)
