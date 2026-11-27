@@ -16,24 +16,45 @@ struct ContentView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // Adaptive edge-to-edge 2x2 or 3x3 grid (iPhone, iPad, iPhone Duo, portrait & landscape)
+            // Adaptive edge-to-edge Grid or Scrolling Wall (iPhone, iPad, iPhone Duo, portrait & landscape)
             GeometryReader { geo in
                 let rows = engine.gridLayout.rows
                 let cols = engine.gridLayout.columns
                 let tileWidth = geo.size.width / CGFloat(cols)
                 let tileHeight = geo.size.height / CGFloat(rows)
 
-                VStack(spacing: 0) {
-                    ForEach(0..<rows, id: \.self) { row in
-                        HStack(spacing: 0) {
-                            ForEach(0..<cols, id: \.self) { col in
-                                let index = row * cols + col
-                                if index < engine.slots.count {
-                                    tileCell(index: index, width: tileWidth, height: tileHeight)
+                Group {
+                    if engine.isScrollModeEnabled {
+                        ScrollingWallGridView(
+                            engine: engine,
+                            scrollState: engine.scrollState,
+                            cols: cols,
+                            tileWidth: tileWidth,
+                            tileHeight: tileHeight,
+                            totalWidth: geo.size.width,
+                            totalHeight: geo.size.height,
+                            onSingleTap: { toggleControls() }
+                        )
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(0..<rows, id: \.self) { row in
+                                HStack(spacing: 0) {
+                                    ForEach(0..<cols, id: \.self) { col in
+                                        let index = row * cols + col
+                                        if index < engine.slots.count {
+                                            tileCell(index: index, width: tileWidth, height: tileHeight)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                }
+                .onAppear {
+                    engine.updateViewportCellHeight(tileHeight)
+                }
+                .onChange(of: tileHeight) { _, newHeight in
+                    engine.updateViewportCellHeight(newHeight)
                 }
             }
             .ignoresSafeArea()
@@ -201,5 +222,45 @@ struct ContentView: View {
                 showControls = false
             }
         }
+    }
+}
+
+private struct ScrollingWallGridView: View {
+    let engine: GridPlaybackEngine
+    let scrollState: ScrollOffsetState
+    let cols: Int
+    let tileWidth: CGFloat
+    let tileHeight: CGFloat
+    let totalWidth: CGFloat
+    let totalHeight: CGFloat
+    let onSingleTap: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<engine.activeRowCount, id: \.self) { row in
+                let rowOffset = row < scrollState.rowOffsets.count ? scrollState.rowOffsets[row] : Double(row)
+                HStack(spacing: 0) {
+                    ForEach(0..<cols, id: \.self) { col in
+                        let index = row * cols + col
+                        if index < engine.slots.count {
+                            VideoTileView(player: engine.slots[index].activePlayer)
+                                .frame(width: tileWidth, height: tileHeight)
+                                .clipped()
+                                .contentShape(Rectangle())
+                                .onTapGesture(count: 2) {
+                                    engine.swapSlotImmediately(at: index)
+                                }
+                                .onTapGesture(count: 1) {
+                                    onSingleTap()
+                                }
+                        }
+                    }
+                }
+                .frame(width: totalWidth, height: tileHeight)
+                .offset(y: CGFloat(rowOffset) * tileHeight)
+            }
+        }
+        .frame(width: totalWidth, height: totalHeight, alignment: .topLeading)
+        .clipped()
     }
 }

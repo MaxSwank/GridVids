@@ -14,9 +14,34 @@ enum GridLayout: Int, CaseIterable, Codable, Sendable {
     }
 }
 
+enum ScrollDirection: String, Codable, Sendable {
+    case up
+    case down
+
+    var toggled: ScrollDirection {
+        self == .up ? .down : .up
+    }
+
+    var label: String {
+        self == .up ? "Up" : "Down"
+    }
+
+    var systemImage: String {
+        self == .up ? "arrow.up" : "arrow.down"
+    }
+}
+
 final class SettingsStore {
     static let swapIntervalOptions: [Double] = [2, 3, 5, 8, 10, 15]
     static let defaultSwapInterval: Double = 10.0
+
+    static let scrollSpeedOptions: [(label: String, value: Double)] = [
+        ("Slow", 45.0),
+        ("Medium", 85.0),
+        ("Fast", 140.0),
+        ("Turbo", 210.0)
+    ]
+    static let defaultScrollSpeed: Double = 85.0
 
     private enum Keys {
         static let lastSource = "gridvids.lastSource"
@@ -24,6 +49,9 @@ final class SettingsStore {
         static let isMuted = "gridvids.isMuted"
         static let gridLayout = "gridvids.gridLayout"
         static let isAutoGridSwapEnabled = "gridvids.isAutoGridSwapEnabled"
+        static let isScrollModeEnabled = "gridvids.isScrollModeEnabled"
+        static let scrollSpeed = "gridvids.scrollSpeed"
+        static let scrollDirection = "gridvids.scrollDirection"
     }
 
     private let defaults: UserDefaults
@@ -86,6 +114,40 @@ final class SettingsStore {
         }
         set {
             defaults.set(newValue, forKey: Keys.isAutoGridSwapEnabled)
+        }
+    }
+
+    var isScrollModeEnabled: Bool {
+        get {
+            defaults.bool(forKey: Keys.isScrollModeEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.isScrollModeEnabled)
+        }
+    }
+
+    var scrollSpeed: Double {
+        get {
+            let stored = defaults.double(forKey: Keys.scrollSpeed)
+            guard stored >= 20.0 else { return Self.defaultScrollSpeed }
+            return min(stored, 300.0)
+        }
+        set {
+            let clamped = min(max(newValue, 20.0), 300.0)
+            defaults.set(clamped, forKey: Keys.scrollSpeed)
+        }
+    }
+
+    var scrollDirection: ScrollDirection {
+        get {
+            guard let raw = defaults.string(forKey: Keys.scrollDirection),
+                  let dir = ScrollDirection(rawValue: raw) else {
+                return .up
+            }
+            return dir
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.scrollDirection)
         }
     }
 }

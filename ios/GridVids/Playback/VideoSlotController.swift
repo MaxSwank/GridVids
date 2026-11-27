@@ -5,25 +5,31 @@ import Observation
 @MainActor
 final class StagedSlotPlayback {
     let item: VideoItem
-    let player: AVQueuePlayer
-    let looper: AVPlayerLooper
+    let player: AVPlayer
+    private var endObserver: NSObjectProtocol?
     private var isCommitted = false
 
-    init(item: VideoItem, player: AVQueuePlayer, looper: AVPlayerLooper) {
+    init(item: VideoItem, player: AVPlayer, endObserver: NSObjectProtocol?) {
         self.item = item
         self.player = player
-        self.looper = looper
+        self.endObserver = endObserver
     }
 
-    func markCommitted() {
+    func takeEndObserver() -> NSObjectProtocol? {
         isCommitted = true
+        let obs = endObserver
+        endObserver = nil
+        return obs
     }
 
     func discard() {
         guard !isCommitted else { return }
-        looper.disableLooping()
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
         player.pause()
-        player.removeAllItems()
+        player.replaceCurrentItem(with: nil)
     }
 }
 
@@ -32,17 +38,17 @@ final class StagedSlotPlayback {
 final class VideoSlotController: Identifiable {
     let id: Int
 
-    private(set) var activePlayer: AVQueuePlayer?
+    private(set) var activePlayer: AVPlayer?
     private(set) var currentItem: VideoItem?
 
-    private var activeLooper: AVPlayerLooper?
+    private var activeEndObserver: NSObjectProtocol?
 
     init(index: Int) {
         self.id = index
     }
 
-    /// Loads, buffers, and seeks a video to its random start position off-screen (paused),
-    /// returning a ready-to-commit `StagedSlotPlayback` without disturbing the currently playing tile.
+    /// Loads, buffers, and seeks a video to its random start position off-screen (paused)
+    /// using a single lightweight AVPlayer (1 AVPlayerItem per tile instead of AVPlayerLooper's 3x replicas).
     static func prepareStaged(
         item: VideoItem,
         totalInstances: Int = 1,
@@ -71,39 +77,30 @@ final class VideoSlotController: Identifiable {
 
             guard !Task.isCancelled else { return nil }
 
-            let templateItem = AVPlayerItem(asset: asset)
-            templateItem.preferredForwardBufferDuration = 2.0
+            let playerItem = AVPlayerItem(asset: asset)
+            playerItem.preferredForwardBufferDuration = 1.5
 
-            let stagedPlayer = AVQueuePlayer()
+            // Disable any embedded closed captions / subtitle tracks
+            if let legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible) {
+                playerItem.select(nil, in: legibleGroup)
+            }
+
+            let stagedPlayer = AVPlayer(playerItem: playerItem)
             stagedPlayer.isMuted = isMuted
             stagedPlayer.appliesMediaSelectionCriteriaAutomatically = false
             stagedPlayer.automaticallyWaitsToMinimizeStalling = false
             stagedPlayer.actionAtItemEnd = .none
 
-            // Disable any embedded closed captions / subtitle tracks
-            if let legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible) {
-                templateItem.select(nil, in: legibleGroup)
-            }
-
-            let stagedLooper = AVPlayerLooper(player: stagedPlayer, templateItem: templateItem)
-
-            // Re-read currentItem each tick since AVPlayerLooper populates the queue asynchronously
-            let status = await waitUntilReady(player: stagedPlayer, maxWaitSeconds: 1.5)
+            let status = await waitUntilReady(item: playerItem, maxWaitSeconds: 1.5)
             guard !Task.isCancelled else {
-                tearDown(player: stagedPlayer, looper: stagedLooper)
+                tearDown(player: stagedPlayer, observer: nil)
                 return nil
             }
 
             if status == .failed {
-                print("[GridVids] Item failed to load: \(item.displayName) — \(stagedPlayer.currentItem?.error?.localizedDescription ?? "unknown error")")
-                tearDown(player: stagedPlayer, looper: stagedLooper)
+                print("[GridVids] Item failed to load: \(item.displayName) — \(playerItem.error?.localizedDescription ?? "unknown error")")
+                tearDown(player: stagedPlayer, observer: nil)
                 return nil
-            }
-
-            // Also ensure the active replica item created by AVPlayerLooper has captions disabled
-            if let currentItem = stagedPlayer.currentItem,
-               let legibleGroup = try? await currentItem.asset.loadMediaSelectionGroup(for: .legible) {
-                currentItem.select(nil, in: legibleGroup)
             }
 
             if startSeconds > 0.25 {
@@ -113,12 +110,23 @@ final class VideoSlotController: Identifiable {
             }
 
             guard !Task.isCancelled else {
-                tearDown(player: stagedPlayer, looper: stagedLooper)
+                tearDown(player: stagedPlayer, observer: nil)
                 return nil
             }
 
+            // Lightweight seamless looping via end-of-item notification
+            let observer = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: playerItem,
+                queue: .main
+            ) { [weak stagedPlayer] _ in
+                stagedPlayer?.seek(to: .zero) { _ in
+                    stagedPlayer?.play()
+                }
+            }
+
             stagedPlayer.pause()
-            return StagedSlotPlayback(item: item, player: stagedPlayer, looper: stagedLooper)
+            return StagedSlotPlayback(item: item, player: stagedPlayer, endObserver: observer)
         } catch PhotoLibraryError.iCloudOnly {
             return nil
         } catch {
@@ -129,21 +137,21 @@ final class VideoSlotController: Identifiable {
 
     /// Atomically swaps a preloaded player into the visible tile and tears down the previous one.
     func commit(_ staged: StagedSlotPlayback, isMuted: Bool, shouldPlay: Bool) {
-        staged.markCommitted()
+        let newObserver = staged.takeEndObserver()
         staged.player.isMuted = isMuted
 
         let oldPlayer = activePlayer
-        let oldLooper = activeLooper
+        let oldObserver = activeEndObserver
 
         activePlayer = staged.player
-        activeLooper = staged.looper
+        activeEndObserver = newObserver
         currentItem = staged.item
 
         if shouldPlay {
             staged.player.play()
         }
 
-        Self.tearDown(player: oldPlayer, looper: oldLooper)
+        Self.tearDown(player: oldPlayer, observer: oldObserver)
     }
 
     func setMuted(_ muted: Bool) {
@@ -160,30 +168,24 @@ final class VideoSlotController: Identifiable {
 
     func stop() {
         let oldPlayer = activePlayer
-        let oldLooper = activeLooper
+        let oldObserver = activeEndObserver
         activePlayer = nil
-        activeLooper = nil
+        activeEndObserver = nil
         currentItem = nil
 
-        Self.tearDown(player: oldPlayer, looper: oldLooper)
+        Self.tearDown(player: oldPlayer, observer: oldObserver)
     }
 
-    private static func waitUntilReady(player: AVQueuePlayer, maxWaitSeconds: Double) async -> AVPlayerItem.Status {
+    private static func waitUntilReady(item: AVPlayerItem, maxWaitSeconds: Double) async -> AVPlayerItem.Status {
         let deadline = Date().addingTimeInterval(maxWaitSeconds)
-        while Date() < deadline && !Task.isCancelled {
-            if let item = player.currentItem {
-                if item.status == .readyToPlay || item.status == .failed {
-                    return item.status
-                }
-            }
+        while item.status == .unknown && Date() < deadline && !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(35))
         }
-        return player.currentItem?.status ?? .unknown
+        return item.status
     }
 
-    /// Seeks with a strict upper bound so an unready/stalled item can never hang startup or swaps.
     private static func boundedSeek(
-        player: AVQueuePlayer,
+        player: AVPlayer,
         to time: CMTime,
         tolerance: CMTime,
         maxWaitSeconds: Double
@@ -201,9 +203,11 @@ final class VideoSlotController: Identifiable {
         }
     }
 
-    private static func tearDown(player: AVQueuePlayer?, looper: AVPlayerLooper?) {
-        looper?.disableLooping()
+    private static func tearDown(player: AVPlayer?, observer: NSObjectProtocol?) {
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
         player?.pause()
-        player?.removeAllItems()
+        player?.replaceCurrentItem(with: nil)
     }
 }

@@ -26,7 +26,7 @@ final class PlayerContainerView: UIView {
 }
 
 struct VideoTileView: UIViewRepresentable {
-    let player: AVQueuePlayer?
+    let player: AVPlayer?
 
     func makeUIView(context: Context) -> PlayerContainerView {
         let view = PlayerContainerView()

@@ -49,47 +49,17 @@ struct ControlOverlayView: View {
             Spacer()
 
             // Bottom bar: playback controls
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button {
                     onUserInteraction()
                     engine.togglePlayPause()
                 } label: {
                     Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                         .font(.title3.weight(.semibold))
-                        .frame(width: 40, height: 40)
+                        .frame(width: 36, height: 36)
                         .foregroundStyle(.white)
                 }
                 .disabled(engine.videoCount == 0)
-
-                Divider()
-                    .frame(height: 22)
-                    .overlay(.white.opacity(0.25))
-
-                Menu {
-                    ForEach(SettingsStore.swapIntervalOptions, id: \.self) { seconds in
-                        Button {
-                            onUserInteraction()
-                            engine.setSwapInterval(seconds)
-                        } label: {
-                            HStack {
-                                Text("\(Int(seconds))s")
-                                if Int(engine.swapIntervalSeconds) == Int(seconds) {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "timer")
-                        Text("\(Int(engine.swapIntervalSeconds))s")
-                            .monospacedDigit()
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                }
 
                 Divider()
                     .frame(height: 22)
@@ -99,15 +69,15 @@ struct ControlOverlayView: View {
                     onUserInteraction()
                     engine.setGridLayout(engine.gridLayout.toggled)
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: engine.gridLayout == .twoByTwo ? "square.grid.2x2" : "square.grid.3x3")
                         Text(engine.gridLayout.label)
                             .monospacedDigit()
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
                 }
 
                 Divider()
@@ -116,20 +86,117 @@ struct ControlOverlayView: View {
 
                 Button {
                     onUserInteraction()
-                    engine.toggleAutoGridSwap()
+                    engine.toggleScrollMode()
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                        Text("Swap")
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.and.down.square")
+                        Text("Scroll")
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(engine.isAutoGridSwapEnabled ? .black : .white)
-                    .padding(.horizontal, 10)
+                    .foregroundStyle(engine.isScrollModeEnabled ? .black : .white)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 6)
                     .background(
-                        engine.isAutoGridSwapEnabled ? Color.white : Color.clear,
+                        engine.isScrollModeEnabled ? Color.white : Color.clear,
                         in: Capsule()
                     )
+                }
+
+                Divider()
+                    .frame(height: 22)
+                    .overlay(.white.opacity(0.25))
+
+                if engine.isScrollModeEnabled {
+                    Menu {
+                        ForEach(SettingsStore.scrollSpeedOptions, id: \.value) { option in
+                            Button {
+                                onUserInteraction()
+                                engine.setScrollSpeed(option.value)
+                            } label: {
+                                HStack {
+                                    Text(option.label)
+                                    if Int(engine.scrollSpeed) == Int(option.value) {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "gauge.medium")
+                            Text(currentSpeedLabel)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                    }
+
+                    Divider()
+                        .frame(height: 22)
+                        .overlay(.white.opacity(0.25))
+
+                    Button {
+                        onUserInteraction()
+                        engine.toggleScrollDirection()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: engine.scrollDirection.systemImage)
+                            Text(engine.scrollDirection.label)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                    }
+                } else {
+                    Menu {
+                        ForEach(SettingsStore.swapIntervalOptions, id: \.self) { seconds in
+                            Button {
+                                onUserInteraction()
+                                engine.setSwapInterval(seconds)
+                            } label: {
+                                HStack {
+                                    Text("\(Int(seconds))s")
+                                    if Int(engine.swapIntervalSeconds) == Int(seconds) {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "timer")
+                            Text("\(Int(engine.swapIntervalSeconds))s")
+                                .monospacedDigit()
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                    }
+
+                    Divider()
+                        .frame(height: 22)
+                        .overlay(.white.opacity(0.25))
+
+                    Button {
+                        onUserInteraction()
+                        engine.toggleAutoGridSwap()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                            Text("Swap")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(engine.isAutoGridSwapEnabled ? .black : .white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(
+                            engine.isAutoGridSwapEnabled ? Color.white : Color.clear,
+                            in: Capsule()
+                        )
+                    }
                 }
 
                 Divider()
@@ -142,15 +209,21 @@ struct ControlOverlayView: View {
                 } label: {
                     Image(systemName: engine.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.title3)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 36, height: 36)
                         .foregroundStyle(engine.isMuted ? .white.opacity(0.75) : .white)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.ultraThinMaterial, in: Capsule())
             .environment(\.colorScheme, .dark)
             .padding(.bottom, 20)
         }
+    }
+
+    private var currentSpeedLabel: String {
+        SettingsStore.scrollSpeedOptions.min(by: {
+            abs($0.value - engine.scrollSpeed) < abs($1.value - engine.scrollSpeed)
+        })?.label ?? "Med"
     }
 }
