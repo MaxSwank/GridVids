@@ -39,6 +39,7 @@ final class GridPlaybackEngine {
     private(set) var isPreparingGrid: Bool = false
     private(set) var isMuted: Bool
     private(set) var isSloMoEnabled: Bool
+    private(set) var isFitModeEnabled: Bool
     private(set) var swapIntervalSeconds: Double
     private(set) var statusMessage: String?
 
@@ -108,6 +109,7 @@ final class GridPlaybackEngine {
         self.swapQueue = ShuffledSlotQueue(slotCount: initialLayout.slotCount)
         self.isMuted = settings.isMuted
         self.isSloMoEnabled = settings.isSloMoEnabled
+        self.isFitModeEnabled = settings.isFitModeEnabled
         self.swapIntervalSeconds = settings.swapIntervalSeconds
         let initialVisibleStrips = settings.scrollDirection.isHorizontal ? initialLayout.columns : initialLayout.rows
         self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, direction: settings.scrollDirection)
@@ -428,6 +430,11 @@ final class GridPlaybackEngine {
         settings.isSloMoEnabled = isSloMoEnabled
         let rate = playbackRate
         slots.forEach { $0.setPlaybackRate(rate, isPlaying: isPlaying) }
+    }
+
+    func toggleFitMode() {
+        isFitModeEnabled.toggle()
+        settings.isFitModeEnabled = isFitModeEnabled
     }
 
     func setSwapInterval(_ seconds: Double) {

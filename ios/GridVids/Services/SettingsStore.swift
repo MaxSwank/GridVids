@@ -92,6 +92,7 @@ final class SettingsStore {
         static let scrollSpeed = "gridvids.scrollSpeed"
         static let scrollDirection = "gridvids.scrollDirection"
         static let isSloMoEnabled = "gridvids.isSloMoEnabled"
+        static let isFitModeEnabled = "gridvids.isFitModeEnabled"
     }
 
     private let defaults: UserDefaults
@@ -205,6 +206,15 @@ final class SettingsStore {
         }
         set {
             defaults.set(newValue, forKey: Keys.isSloMoEnabled)
+        }
+    }
+
+    var isFitModeEnabled: Bool {
+        get {
+            defaults.bool(forKey: Keys.isFitModeEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.isFitModeEnabled)
         }
     }
 }

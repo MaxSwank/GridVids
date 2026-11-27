@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -35,6 +36,21 @@ struct ContentView: View {
                             totalHeight: geo.size.height,
                             onSingleTap: { toggleControls() }
                         )
+                    } else if engine.isFitModeEnabled {
+                        // Seamless native-aspect-ratio Fit grid: zero black bars or gaps,
+                        // centered on screen and extending off-edge as needed
+                        VStack(spacing: 0) {
+                            ForEach(0..<rows, id: \.self) { row in
+                                fitRowView(
+                                    startSlot: row * cols,
+                                    count: cols,
+                                    rowHeight: tileHeight,
+                                    viewportWidth: geo.size.width
+                                )
+                            }
+                        }
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
+                        .clipped()
                     } else {
                         VStack(spacing: 0) {
                             ForEach(0..<rows, id: \.self) { row in
@@ -138,8 +154,34 @@ struct ContentView: View {
         }
     }
 
+    private func fitRowView(startSlot: Int, count: Int, rowHeight: CGFloat, viewportWidth: CGFloat) -> some View {
+        let ratios: [CGFloat] = (0..<count).map { offset in
+            let idx = startSlot + offset
+            return idx < engine.slots.count ? engine.slots[idx].aspectRatio : (16.0 / 9.0)
+        }
+        let naturalWidths = ratios.map { rowHeight * $0 }
+        let totalNaturalWidth = naturalWidths.reduce(0, +)
+        // If all tiles in this row are narrow (e.g. portrait clips on wide screen), scale up so no black bars appear on left/right
+        let scale = (totalNaturalWidth > 0 && totalNaturalWidth < viewportWidth) ? (viewportWidth / totalNaturalWidth) : 1.0
+        let finalHeight = rowHeight * scale
+
+        return HStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { offset in
+                let idx = startSlot + offset
+                if idx < engine.slots.count {
+                    tileCell(index: idx, width: naturalWidths[offset] * scale, height: finalHeight)
+                }
+            }
+        }
+        .frame(width: viewportWidth, height: rowHeight, alignment: .center)
+        .clipped()
+    }
+
     private func tileCell(index: Int, width: CGFloat, height: CGFloat) -> some View {
-        VideoTileView(player: engine.slots[index].activePlayer)
+        VideoTileView(
+            player: engine.slots[index].activePlayer,
+            videoGravity: .resizeAspectFill
+        )
             .frame(width: width, height: height)
             .clipped()
             .contentShape(Rectangle())
@@ -244,14 +286,22 @@ private struct ScrollingWallGridView: View {
 
         ZStack(alignment: .topLeading) {
             if engine.scrollDirection.isHorizontal {
+                // In Fit mode for horizontal scroll, size column width to native ratio so columns sit flush with zero gaps
+                let avgRatio: CGFloat = {
+                    guard engine.isFitModeEnabled, !engine.slots.isEmpty else { return tileWidth / max(tileHeight, 1) }
+                    let sum = engine.slots.reduce(CGFloat(0)) { $0 + $1.aspectRatio }
+                    return sum / CGFloat(engine.slots.count)
+                }()
+                let effectiveColWidth = engine.isFitModeEnabled ? max(tileWidth, tileHeight * avgRatio) : tileWidth
+
                 ForEach(0..<stripCount, id: \.self) { strip in
                     let stripOffset = strip < scrollState.rowOffsets.count ? scrollState.rowOffsets[strip] : Double(strip)
                     VStack(spacing: 0) {
                         ForEach(0..<perStrip, id: \.self) { itemIdx in
                             let index = strip * perStrip + itemIdx
                             if index < engine.slots.count {
-                                VideoTileView(player: engine.slots[index].activePlayer)
-                                    .frame(width: tileWidth, height: tileHeight)
+                                VideoTileView(player: engine.slots[index].activePlayer, videoGravity: .resizeAspectFill)
+                                    .frame(width: effectiveColWidth, height: tileHeight)
                                     .clipped()
                                     .contentShape(Rectangle())
                                     .onTapGesture(count: 2) {
@@ -263,30 +313,63 @@ private struct ScrollingWallGridView: View {
                             }
                         }
                     }
-                    .frame(width: tileWidth, height: totalHeight)
-                    .offset(x: CGFloat(stripOffset) * tileWidth)
+                    .frame(width: effectiveColWidth, height: totalHeight)
+                    .offset(x: CGFloat(stripOffset) * effectiveColWidth)
                 }
             } else {
                 ForEach(0..<stripCount, id: \.self) { row in
                     let rowOffset = row < scrollState.rowOffsets.count ? scrollState.rowOffsets[row] : Double(row)
-                    HStack(spacing: 0) {
-                        ForEach(0..<perStrip, id: \.self) { col in
-                            let index = row * perStrip + col
-                            if index < engine.slots.count {
-                                VideoTileView(player: engine.slots[index].activePlayer)
-                                    .frame(width: tileWidth, height: tileHeight)
-                                    .clipped()
-                                    .contentShape(Rectangle())
-                                    .onTapGesture(count: 2) {
-                                        engine.swapSlotImmediately(at: index)
-                                    }
-                                    .onTapGesture(count: 1) {
-                                        onSingleTap()
-                                    }
+                    Group {
+                        if engine.isFitModeEnabled {
+                            let ratios: [CGFloat] = (0..<perStrip).map { col in
+                                let idx = row * perStrip + col
+                                return idx < engine.slots.count ? engine.slots[idx].aspectRatio : (16.0 / 9.0)
                             }
+                            let naturalWidths = ratios.map { tileHeight * $0 }
+                            let totalNatural = naturalWidths.reduce(0, +)
+                            let scale = (totalNatural > 0 && totalNatural < totalWidth) ? (totalWidth / totalNatural) : 1.0
+                            let finalHeight = tileHeight * scale
+
+                            HStack(spacing: 0) {
+                                ForEach(0..<perStrip, id: \.self) { col in
+                                    let index = row * perStrip + col
+                                    if index < engine.slots.count {
+                                        VideoTileView(player: engine.slots[index].activePlayer, videoGravity: .resizeAspectFill)
+                                            .frame(width: naturalWidths[col] * scale, height: finalHeight)
+                                            .clipped()
+                                            .contentShape(Rectangle())
+                                            .onTapGesture(count: 2) {
+                                                engine.swapSlotImmediately(at: index)
+                                            }
+                                            .onTapGesture(count: 1) {
+                                                onSingleTap()
+                                            }
+                                    }
+                                }
+                            }
+                            .frame(width: totalWidth, height: tileHeight, alignment: .center)
+                            .clipped()
+                        } else {
+                            HStack(spacing: 0) {
+                                ForEach(0..<perStrip, id: \.self) { col in
+                                    let index = row * perStrip + col
+                                    if index < engine.slots.count {
+                                        VideoTileView(player: engine.slots[index].activePlayer, videoGravity: .resizeAspectFill)
+                                            .frame(width: tileWidth, height: tileHeight)
+                                            .clipped()
+                                            .contentShape(Rectangle())
+                                            .onTapGesture(count: 2) {
+                                                engine.swapSlotImmediately(at: index)
+                                            }
+                                            .onTapGesture(count: 1) {
+                                                onSingleTap()
+                                            }
+                                    }
+                                }
+                            }
+                            .frame(width: totalWidth, height: tileHeight)
                         }
                     }
-                    .frame(width: totalWidth, height: tileHeight)
                     .offset(y: CGFloat(rowOffset) * tileHeight)
                 }
             }

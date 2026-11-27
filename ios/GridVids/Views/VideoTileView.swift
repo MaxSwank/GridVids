@@ -27,14 +27,19 @@ final class PlayerContainerView: UIView {
 
 struct VideoTileView: UIViewRepresentable {
     let player: AVPlayer?
+    let videoGravity: AVLayerVideoGravity
 
     func makeUIView(context: Context) -> PlayerContainerView {
         let view = PlayerContainerView()
+        view.playerLayer.videoGravity = videoGravity
         view.playerLayer.player = player
         return view
     }
 
     func updateUIView(_ uiView: PlayerContainerView, context: Context) {
+        if uiView.playerLayer.videoGravity != videoGravity {
+            uiView.playerLayer.videoGravity = videoGravity
+        }
         if uiView.playerLayer.player !== player {
             uiView.playerLayer.player = player
         }

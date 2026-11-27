@@ -6,12 +6,14 @@ import Observation
 final class StagedSlotPlayback {
     let item: VideoItem
     let player: AVPlayer
+    let aspectRatio: CGFloat
     private var endObserver: NSObjectProtocol?
     private var isCommitted = false
 
-    init(item: VideoItem, player: AVPlayer, endObserver: NSObjectProtocol?) {
+    init(item: VideoItem, player: AVPlayer, aspectRatio: CGFloat, endObserver: NSObjectProtocol?) {
         self.item = item
         self.player = player
+        self.aspectRatio = aspectRatio
         self.endObserver = endObserver
     }
 
@@ -40,6 +42,7 @@ final class VideoSlotController: Identifiable {
 
     private(set) var activePlayer: AVPlayer?
     private(set) var currentItem: VideoItem?
+    private(set) var aspectRatio: CGFloat = 16.0 / 9.0
 
     private var activeEndObserver: NSObjectProtocol?
 
@@ -69,6 +72,7 @@ final class VideoSlotController: Identifiable {
 
             let cmDuration = try? await asset.load(.duration)
             let durationSeconds = cmDuration.map { CMTimeGetSeconds($0) } ?? 0
+            let aspectRatio = await loadAspectRatio(for: asset)
             let startSeconds = RandomStartCalculator.startSeconds(
                 duration: durationSeconds,
                 totalInstances: totalInstances,
@@ -126,7 +130,7 @@ final class VideoSlotController: Identifiable {
             }
 
             stagedPlayer.pause()
-            return StagedSlotPlayback(item: item, player: stagedPlayer, endObserver: observer)
+            return StagedSlotPlayback(item: item, player: stagedPlayer, aspectRatio: aspectRatio, endObserver: observer)
         } catch PhotoLibraryError.iCloudOnly {
             return nil
         } catch {
@@ -147,6 +151,7 @@ final class VideoSlotController: Identifiable {
         activePlayer = staged.player
         activeEndObserver = newObserver
         currentItem = staged.item
+        aspectRatio = staged.aspectRatio
 
         if shouldPlay {
             staged.player.play()
@@ -183,6 +188,21 @@ final class VideoSlotController: Identifiable {
         currentItem = nil
 
         Self.tearDown(player: oldPlayer, observer: oldObserver)
+    }
+
+    private static func loadAspectRatio(for asset: AVAsset) async -> CGFloat {
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first else {
+            return 16.0 / 9.0
+        }
+        guard let naturalSize = try? await track.load(.naturalSize),
+              let transform = try? await track.load(.preferredTransform) else {
+            return 16.0 / 9.0
+        }
+        let transformed = naturalSize.applying(transform)
+        let w = abs(transformed.width)
+        let h = abs(transformed.height)
+        guard w > 0, h > 0 else { return 16.0 / 9.0 }
+        return min(max(w / h, 0.35), 3.0)
     }
 
     private static func waitUntilReady(item: AVPlayerItem, maxWaitSeconds: Double) async -> AVPlayerItem.Status {

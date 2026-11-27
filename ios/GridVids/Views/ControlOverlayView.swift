@@ -45,6 +45,24 @@ struct ControlOverlayView: View {
 
                 Button {
                     onUserInteraction()
+                    engine.toggleFitMode()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        Text("Fit")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(engine.isFitModeEnabled ? .black : .white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(
+                        engine.isFitModeEnabled ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial),
+                        in: Capsule()
+                    )
+                }
+
+                Button {
+                    onUserInteraction()
                     engine.toggleSloMo()
                 } label: {
                     HStack(spacing: 5) {
