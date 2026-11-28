@@ -2,7 +2,7 @@
 
 ## 1. Project Overview & Objectives
 
-**GridVids** is a high-performance, multi-stream video wall desktop application built for Windows using .NET 8 and Avalonia UI. It leverages native `mpv` processes embedded directly into Avalonia window handles (`HWND`) via Win32 interop to deliver fluid, hardware-accelerated playback across dense video matrices without rendering bottlenecks.
+**GridVids** is a high-performance, multi-stream video wall desktop application built for Windows using .NET 10 and Avalonia UI. It leverages native `mpv` processes embedded directly into Avalonia window handles (`HWND`) via Win32 interop to deliver fluid playback across dense video matrices without rendering bottlenecks.
 
 ### Primary Purpose of `plan.md`
 This document serves as the project's primary context anchor and architectural source of truth. It offloads deep technical context regarding components, lifecycles, display modes, IPC mechanisms, and configuration schemas, and must be updated with every feature addition or structural refactoring.
@@ -11,7 +11,7 @@ This document serves as the project's primary context anchor and architectural s
 
 ## 2. Technology Stack & External Dependencies
 
-- **Runtime & Language**: .NET 8 (C# 12), Windows x64 (`WinExe`).
+- **Runtime & Language**: .NET 10 (C# 14), Windows x64 (`WinExe`).
 - **UI Framework**: Avalonia UI (`11.3.11`) using compiled bindings (`x:DataType`), custom styles, and `NativeControlHost`.
 - **MVVM Framework**: CommunityToolkit.Mvvm (`8.2.1`) (`ObservableObject`, `ObservableProperty`, `RelayCommand`).
 - **Video Engine**:

@@ -41,6 +41,52 @@ namespace GridVids.Interop
         public const int SW_HIDE = 0;
         public const int SW_SHOW = 5;
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern uint SetThreadExecutionState(uint esFlags);
+
+        public const uint ES_SYSTEM_REQUIRED = 0x00000001;
+        public const uint ES_DISPLAY_REQUIRED = 0x00000002;
+        public const uint ES_CONTINUOUS = 0x80000000;
+
+        public static void PreventDisplaySleep()
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
+
+            try
+            {
+                if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+                {
+                    SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+                }
+                else
+                {
+                    SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED));
+                }
+            }
+            catch { }
+        }
+
+        public static void AllowDisplaySleep()
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
+
+            try
+            {
+                if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+                {
+                    SetThreadExecutionState(ES_CONTINUOUS);
+                }
+                else
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        SetThreadExecutionState(ES_CONTINUOUS));
+                }
+            }
+            catch { }
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         public struct POINT
         {

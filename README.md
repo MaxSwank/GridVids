@@ -5,7 +5,7 @@
 # 🎬 GridVids
 
 [![Avalonia UI](https://img.shields.io/badge/UI-Avalonia-purple.svg)](https://avaloniaui.net/)
-[![.NET](https://img.shields.io/badge/.NET-8.0-blue.svg)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-10.0-blue.svg)](https://dotnet.microsoft.com/)
 [![mpv](https://img.shields.io/badge/Engine-mpv-red.svg)](https://mpv.io/)
 
 **GridVids** is a high-performance, immersive video grid application built with C# and Avalonia UI. Leveraging the powerful `mpv` media player, GridVids allows users to experience multiple video streams simultaneously in high definitions, with dynamic layout transitions and advanced playback modes.
@@ -26,7 +26,7 @@
 
 ## 🛠️ Tech Stack
 
-- **Framework**: [.NET 8](https://dotnet.microsoft.com/download)
+- **Framework**: [.NET 10](https://dotnet.microsoft.com/download)
 - **UI**: [Avalonia UI](https://avaloniaui.net/) (Cross-platform UI framework)
 - **MVVM**: [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet)
 - **Engine**: [mpv](https://mpv.io/) (via custom orchestrator for multiple instances)
@@ -47,7 +47,7 @@ GridVids is built on a robust, asynchronous architecture designed to handle doze
 
 ## ⚙️ Prerequisites
 
-- **.NET 8.0 SDK**
+- **.NET 10.0 SDK**
 - **mpv player**: Make sure `mpv` is either in your PATH or placed in the `Binaries` folder within the project. The application will search for:
     - `mpv` on system PATH
     - `MPV_PATH` environment variable

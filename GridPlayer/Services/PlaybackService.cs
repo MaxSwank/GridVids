@@ -1,3 +1,4 @@
+using GridVids.Interop;
 using GridVids.Models;
 using System;
 using System.Collections.Generic;
@@ -76,6 +77,8 @@ namespace GridVids.Services
 
             if (slotList.Count == 0 || videos.Count == 0) return;
 
+            Win32Interop.PreventDisplaySleep();
+
             // Ensure we have enough videos for all slots by recycling cyclically
             var videoList = new List<string>(videos);
             if (videoList.Count < slotList.Count)
@@ -112,10 +115,10 @@ namespace GridVids.Services
                 {
                     var slot = slotList[i];
                     var video = videoList[i];
-                    
+
                     int totalInstances = videoInstanceCounts[video];
                     int instanceIndex = videoInstanceIndices[video].Pop();
-                    
+
                     tasks.Add(TransitionSlotAsync(slot, video, totalInstances, instanceIndex));
                 }
             }
@@ -147,10 +150,12 @@ namespace GridVids.Services
             Stop(slots2);
             if (slots3 != null) Stop(slots3);
             KillAllMpvProcesses();
+            Win32Interop.AllowDisplaySleep();
         }
 
         public static void KillAllMpvProcesses()
         {
+            Win32Interop.AllowDisplaySleep();
             try
             {
                 var processes = Process.GetProcessesByName("mpv");
