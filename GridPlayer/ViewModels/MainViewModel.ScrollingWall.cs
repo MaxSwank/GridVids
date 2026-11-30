@@ -158,6 +158,25 @@ namespace GridVids.ViewModels
             }
         }
 
+        private void RescaleScrollSlots(double oldW, double oldH, double newW, double newH)
+        {
+            if (!IsScrollEnabled || ScrollSlots.Count == 0) return;
+            if (oldW <= 100 || oldH <= 100 || newW <= 100 || newH <= 100) return;
+
+            double scaleX = newW / oldW;
+            double scaleY = newH / oldH;
+
+            if (Math.Abs(scaleX - 1.0) < 0.0001 && Math.Abs(scaleY - 1.0) < 0.0001) return;
+
+            foreach (var slot in ScrollSlots)
+            {
+                slot.CollageX *= scaleX;
+                slot.CollageWidth *= scaleX;
+                slot.CollageY *= scaleY;
+                slot.CollageHeight *= scaleY;
+            }
+        }
+
         private void CleanUpOffScreenScrollSlots()
         {
             double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;

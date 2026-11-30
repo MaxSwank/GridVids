@@ -65,6 +65,8 @@ public partial class MainWindow : Window
                 {
                     WindowState = WindowState.Maximized;
                 }
+                if (Bounds.Width > 0) vm.ContainerWidth = Bounds.Width;
+                if (Bounds.Height > 0) vm.ContainerHeight = Bounds.Height;
                 UpdateFullScreenState();
                 UpdateDebugPopupPosition();
 

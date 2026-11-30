@@ -404,6 +404,53 @@ namespace GridVids.Tests
             Assert.Equal(400.0, slots[2].CollageY);
             Assert.Equal(400.0, slots[3].CollageY);
         }
+
+        [Fact]
+        public void Test_ScrollingWall_WorksWhenNotMaximized_AndRescalesOnResize()
+        {
+            var vm = CreateIsolatedViewModel();
+            vm.IsFullScreen = false;
+            vm.ContainerWidth = 1000;
+            vm.ContainerHeight = 600;
+            vm.Rows = 2;
+            vm.Columns = 2;
+
+            vm.SelectedDisplayMode = "Scrolling Wall";
+
+            Assert.True(vm.IsScrollEnabled);
+            Assert.True(vm.IsScrollVisible);
+            Assert.Equal("Scrolling Wall", vm.SelectedDisplayMode);
+
+            vm.ScrollSlots.Clear();
+            vm.ScrollSlots.Add(new VideoSlotViewModel
+            {
+                CollageX = 0,
+                CollageY = 0,
+                CollageWidth = 500,
+                CollageHeight = 300
+            });
+            vm.ScrollSlots.Add(new VideoSlotViewModel
+            {
+                CollageX = 500,
+                CollageY = 300,
+                CollageWidth = 500,
+                CollageHeight = 300
+            });
+
+            // Resize windowed container
+            vm.ContainerWidth = 1200;
+            vm.ContainerHeight = 900;
+
+            Assert.Equal(0, vm.ScrollSlots[0].CollageX, 3);
+            Assert.Equal(0, vm.ScrollSlots[0].CollageY, 3);
+            Assert.Equal(600, vm.ScrollSlots[0].CollageWidth, 3);
+            Assert.Equal(450, vm.ScrollSlots[0].CollageHeight, 3);
+
+            Assert.Equal(600, vm.ScrollSlots[1].CollageX, 3);
+            Assert.Equal(450, vm.ScrollSlots[1].CollageY, 3);
+            Assert.Equal(600, vm.ScrollSlots[1].CollageWidth, 3);
+            Assert.Equal(450, vm.ScrollSlots[1].CollageHeight, 3);
+        }
     }
 }
 

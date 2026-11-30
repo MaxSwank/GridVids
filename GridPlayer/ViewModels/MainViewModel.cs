@@ -342,8 +342,18 @@ namespace GridVids.ViewModels
         [ObservableProperty]
         private double _containerWidth = 1500; // Default fallback
 
+        partial void OnContainerWidthChanged(double oldValue, double newValue)
+        {
+            RescaleScrollSlots(oldValue, ContainerHeight, newValue, ContainerHeight);
+        }
+
         [ObservableProperty]
         private double _containerHeight = 800; // Default fallback
+
+        partial void OnContainerHeightChanged(double oldValue, double newValue)
+        {
+            RescaleScrollSlots(ContainerWidth, oldValue, ContainerWidth, newValue);
+        }
 
         private Random _rnd = new Random();
 
