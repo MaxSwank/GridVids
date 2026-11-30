@@ -12,8 +12,6 @@ namespace GridVids.ViewModels
         private Avalonia.Threading.DispatcherTimer? _scrollTimer;
         private DateTime _lastScrollTick;
         private bool _isSpawningScrollRow = false;
-        private bool _isAligningScrollForCycleSwitch = false;
-        private double _scrolledDistanceInCycle = 0.0;
         private int _scrollVideoBatchIndex = 0;
         public ObservableCollection<string> ScrollDirectionOptions { get; } = new() { "Up", "Down" };
 
@@ -23,6 +21,7 @@ namespace GridVids.ViewModels
         {
             IsScrollDown = value == "Down";
             SaveSettings();
+            OnPropertyChanged(nameof(DebugModeDetails));
         }
 
         [ObservableProperty]
@@ -39,6 +38,7 @@ namespace GridVids.ViewModels
         partial void OnScrollSpeedChanged(double value)
         {
             SaveSettings();
+            OnPropertyChanged(nameof(DebugModeDetails));
         }
 
         private async Task StartScrollAsync(List<string>? initialVideos = null)
@@ -130,6 +130,11 @@ namespace GridVids.ViewModels
 
             _lastScrollTick = DateTime.Now;
             _scrollTimer.Start();
+
+            if (IsBoomerangEnabled)
+            {
+                StartBoomerang();
+            }
         }
 
         private void StartScroll(List<string>? initialVideos = null)
@@ -188,6 +193,57 @@ namespace GridVids.ViewModels
                     ScrollSlots.Remove(slot);
                 }
                 _playbackService.Stop(offScreen);
+            }
+        }
+
+        public void AdvanceScrollPositions(double dy, double effectiveH, bool isDown)
+        {
+            // 1. Move all scroll slots
+            var slotsCopy = ScrollSlots.ToList();
+            foreach (var slot in slotsCopy)
+            {
+                slot.CollageY += dy;
+            }
+
+            // Move stacked overlay slots alongside the scrolling background when Stackable is also active
+            if (IsStackableEnabled && StackSlots.Count > 0)
+            {
+                var stackCopy = StackSlots.ToList();
+                foreach (var slot in stackCopy)
+                {
+                    slot.CollageY += dy;
+                }
+            }
+
+            // 2. Off-screen cleanup for ScrollSlots
+            List<VideoSlotViewModel> offScreen = isDown
+                ? ScrollSlots.Where(s => s.CollageY >= effectiveH).ToList()
+                : ScrollSlots.Where(s => (s.CollageY + s.CollageHeight) <= 0).ToList();
+
+            if (offScreen.Count > 0)
+            {
+                foreach (var slot in offScreen)
+                {
+                    ScrollSlots.Remove(slot);
+                }
+                _playbackService.Stop(offScreen);
+            }
+
+            // Off-screen cleanup for scrolled StackSlots
+            if (IsStackableEnabled && StackSlots.Count > 0)
+            {
+                List<VideoSlotViewModel> offScreenStack = isDown
+                    ? StackSlots.Where(s => s.CollageY >= effectiveH).ToList()
+                    : StackSlots.Where(s => (s.CollageY + s.CollageHeight) <= 0).ToList();
+
+                if (offScreenStack.Count > 0)
+                {
+                    foreach (var slot in offScreenStack)
+                    {
+                        StackSlots.Remove(slot);
+                    }
+                    _playbackService.Stop(offScreenStack);
+                }
             }
         }
 
@@ -307,34 +363,8 @@ namespace GridVids.ViewModels
             bool isDown = SelectedScrollDirection == "Down";
             double dy = isDown ? delta : -delta;
 
-            // 1. Move all slots
-            var slotsCopy = ScrollSlots.ToList();
-            foreach (var slot in slotsCopy)
-            {
-                slot.CollageY += dy;
-            }
-
-            // 2. Off-screen cleanup
-            List<VideoSlotViewModel> offScreen;
-            if (isDown)
-            {
-                // Scrolled completely off the bottom
-                offScreen = ScrollSlots.Where(s => s.CollageY >= effectiveH).ToList();
-            }
-            else
-            {
-                // Scrolled completely off the top
-                offScreen = ScrollSlots.Where(s => (s.CollageY + s.CollageHeight) <= 0).ToList();
-            }
-
-            if (offScreen.Count > 0)
-            {
-                foreach (var slot in offScreen)
-                {
-                    ScrollSlots.Remove(slot);
-                }
-                _playbackService.Stop(offScreen);
-            }
+            // 1 & 2. Move all scroll slots (and any stacked overlay slots) and clean up off-screen slots
+            AdvanceScrollPositions(dy, effectiveH, isDown);
 
             // 3. Preload next row
             if (!_isSpawningScrollRow && ScrollSlots.Count > 0)
@@ -365,60 +395,6 @@ namespace GridVids.ViewModels
                             await SpawnScrollRowAsync(spawnY, cellW, cellH, curCols);
                             _isSpawningScrollRow = false;
                         });
-                    }
-                }
-            }
-
-            // 4. In Cycle mode, track distance scrolled to guarantee at least 2 full rows,
-            // then smoothly dock the scroll onto exact integer row boundaries (0, cellH, 2*cellH...)
-            // before initiating the seamless transition to the next display mode.
-            if (IsCycleModesEnabled && SelectedDisplayMode == "Scrolling Wall")
-            {
-                _scrolledDistanceInCycle += delta;
-                double twoRowsDistance = 2.0 * cellH;
-
-                if (_pendingCycleModeSwitch && _scrolledDistanceInCycle >= twoRowsDistance)
-                {
-                    _isAligningScrollForCycleSwitch = true;
-                }
-
-                if (_isAligningScrollForCycleSwitch)
-                {
-                    // Find an on-screen anchor slot to measure distance to the nearest integer row boundary
-                    var anchor = ScrollSlots.FirstOrDefault(s => s.CollageY >= -cellH * 0.5 && s.CollageY < effectiveH);
-                    if (anchor == null)
-                    {
-                        _isAligningScrollForCycleSwitch = false;
-                        _pendingCycleModeSwitch = false;
-                        _scrolledDistanceInCycle = 0.0;
-                        SwitchToNextCycleMode();
-                        return;
-                    }
-
-                    // Target row boundary in the current scroll direction
-                    double targetY = isDown
-                        ? Math.Ceiling(anchor.CollageY / cellH) * cellH
-                        : Math.Floor(anchor.CollageY / cellH) * cellH;
-
-                    double remainingDistance = Math.Abs(targetY - anchor.CollageY);
-
-                    // If already aligned within a tiny threshold (or next step would overshoot)
-                    if (remainingDistance <= 0.001 || remainingDistance <= delta)
-                    {
-                        // Apply the exact final adjustment to land precisely on the target row
-                        double finalAdjustment = targetY - anchor.CollageY;
-                        foreach (var slot in ScrollSlots)
-                        {
-                            slot.CollageY += finalAdjustment;
-                            // Snap to the nearest integer row grid line
-                            slot.CollageY = Math.Round(slot.CollageY / cellH) * cellH;
-                        }
-
-                        _isAligningScrollForCycleSwitch = false;
-                        _pendingCycleModeSwitch = false;
-                        _scrolledDistanceInCycle = 0.0;
-                        SwitchToNextCycleMode();
-                        return;
                     }
                 }
             }

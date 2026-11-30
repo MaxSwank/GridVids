@@ -49,13 +49,14 @@ namespace GridVids.ViewModels
         private void StopBoomerang()
         {
             _boomerangTimer?.Stop();
-            _playbackService.ResetPlayDirectionAndSpeed(VideoSlots, IsSloMoEnabled);
+            var allSlots = VideoSlots.Concat(ScrollSlots).Concat(StackSlots);
+            _playbackService.ResetPlayDirectionAndSpeed(allSlots, IsSloMoEnabled);
         }
 
         private void ResetAllSlotsBoomerangState()
         {
             var now = DateTime.UtcNow;
-            foreach (var slot in VideoSlots)
+            foreach (var slot in VideoSlots.Concat(ScrollSlots).Concat(StackSlots))
             {
                 slot.BoomerangStartTime = now;
                 slot.BoomerangPhase = 0;
@@ -66,13 +67,14 @@ namespace GridVids.ViewModels
         {
             if (!IsBoomerangEnabled || !IsVideoPlaying || string.IsNullOrWhiteSpace(VideoPath)) return;
 
-            // In Cycle mode, the overall mode delay is SelectedCycleDelay; in standalone Boomerang mode, it's SelectedDelay.
-            double totalDelay = IsCycleModesEnabled ? Math.Max(0.5, SelectedCycleDelay) : Math.Max(0.5, SelectedDelay);
+            double totalDelay = Math.Max(0.5, BoomerangDelay);
             double phaseLength = totalDelay / 3.0;
             var now = DateTime.UtcNow;
             var slotsToSwap = new List<VideoSlotViewModel>();
 
-            foreach (var slot in VideoSlots)
+            var activeSlots = VideoSlots.Concat(ScrollSlots).Concat(StackSlots).ToList();
+
+            foreach (var slot in activeSlots)
             {
                 if (slot.CurrentProcess == null || slot.CurrentProcess.HasExited) continue;
 
@@ -127,7 +129,12 @@ namespace GridVids.ViewModels
 
             if (slotsToSwap.Count > 0)
             {
-                var excludedPaths = VideoSlots.Select(s => s.CurrentVideoPath).Where(p => !string.IsNullOrEmpty(p)).Cast<string>().ToHashSet();
+                var excludedPaths = activeSlots
+                    .Select(s => s.CurrentVideoPath)
+                    .Where(p => !string.IsNullOrEmpty(p))
+                    .Cast<string>()
+                    .ToHashSet();
+
                 var newVideos = await GetRecycledOrFreshVideosAsync(slotsToSwap.Count, excludedPaths, preferExclusion: true);
                 if (newVideos.Count > 0)
                 {

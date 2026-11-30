@@ -16,7 +16,29 @@ namespace GridVids.ViewModels
         {
             var list = new List<string>();
 
-            if (IsScrollEnabled || ScrollSlots.Count > 0)
+            if (IsStackableEnabled && StackSlots.Count > 0)
+            {
+                var stackVids = StackSlots
+                    .Where(s => !string.IsNullOrEmpty(s.CurrentVideoPath) && s.IsCollageVisible)
+                    .Select(s => s.CurrentVideoPath)
+                    .ToList();
+
+                if (stackVids.Count == 0)
+                {
+                    stackVids = StackSlots
+                        .Where(s => !string.IsNullOrEmpty(s.CurrentVideoPath))
+                        .Select(s => s.CurrentVideoPath)
+                        .ToList();
+                }
+
+                var baseVids = (IsScrollEnabled ? ScrollSlots : VideoSlots)
+                    .Where(s => !string.IsNullOrEmpty(s.CurrentVideoPath))
+                    .Select(s => s.CurrentVideoPath)
+                    .ToList();
+
+                list = stackVids.Concat(baseVids).ToList();
+            }
+            else if (IsScrollEnabled || ScrollSlots.Count > 0)
             {
                 double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;
                 // Prioritize on-screen docked slots (e.g. slots within [0, effectiveH))
@@ -52,11 +74,8 @@ namespace GridVids.ViewModels
                     list = _currentVideoBatch.ToList();
                 }
             }
-            else if (IsStackableEnabled || StackSlots.Count > 0)
+            else if (StackSlots.Count > 0)
             {
-                // In Stackable mode, the 4 active quadrant overlay videos are in StackSlots.
-                // We prioritize visible StackSlots first (the overlay videos the user is actively viewing),
-                // followed by underlying base VideoSlots.
                 var stackVids = StackSlots
                     .Where(s => !string.IsNullOrEmpty(s.CurrentVideoPath) && s.IsCollageVisible)
                     .Select(s => s.CurrentVideoPath)
@@ -114,7 +133,7 @@ namespace GridVids.ViewModels
         {
             int total = Rows * Columns;
 
-            if (IsSwapEnabled)
+            if (IsSwapEnabled && !IsScrollEnabled)
             {
                 int c1 = GetGridCount(SelectedGrid1);
                 int c2 = GetGridCount(SelectedGrid2);
@@ -133,7 +152,7 @@ namespace GridVids.ViewModels
         {
             _swapTimer = new Avalonia.Threading.DispatcherTimer
             {
-                Interval = TimeSpan.FromSeconds(Math.Max(0.1, SelectedDelay))
+                Interval = TimeSpan.FromSeconds(Math.Max(0.1, SwapDelay))
             };
             _swapTimer.Tick += SwapTimer_Tick;
             if (IsSwapEnabled) _swapTimer.Start();
@@ -155,9 +174,25 @@ namespace GridVids.ViewModels
                 _suppressAutoRun = true;
                 try { Rows = r; Columns = c; }
                 finally { _suppressAutoRun = false; }
-
-                UpdateGrid();
             }
+
+            // If Stackable is active alongside Auto-Swap, clear existing overlays so they re-align to the new grid
+            if (IsStackableEnabled)
+            {
+                _stackQuadrantStep = 0;
+                ClearStackSlots();
+            }
+
+            // If Scrolling Wall is active alongside Auto-Swap, restart scrolling wall with the new Rows x Columns
+            if (IsScrollEnabled)
+            {
+                var batch = GetCurrentActiveVideoBatch();
+                if (batch.Count == 0 && _currentVideoBatch.Count > 0) batch = _currentVideoBatch.ToList();
+                await StartScrollAsync(batch);
+                return;
+            }
+
+            UpdateGrid();
 
             // Allow Avalonia a brief tick to instantiate any new slot HWNDs if total slot count expanded
             await Task.Delay(100);
@@ -238,7 +273,7 @@ namespace GridVids.ViewModels
 
         private void UpdateVisibility()
         {
-            if (!IsSwapEnabled)
+            if (!IsSwapEnabled || IsScrollEnabled)
             {
                 foreach (var s in VideoSlots) s.IsVisible = true;
                 return;
@@ -271,13 +306,10 @@ namespace GridVids.ViewModels
                 var hiddenSlots = VideoSlots.Where(s => !s.IsVisible).ToList();
                 if (hiddenSlots.Count == 0) return;
 
-                // 1. Pick videos prioritizing recycled videos from the existing batch
-                // Exclude currently visible slots so the hidden slots don't duplicate visible ones if possible
                 var visiblePaths = VideoSlots.Where(s => s.IsVisible).Select(s => s.CurrentVideoPath).Where(p => !string.IsNullOrEmpty(p)).Cast<string>().ToHashSet();
                 var newVideos = await GetRecycledOrFreshVideosAsync(hiddenSlots.Count, visiblePaths, preferExclusion: true);
                 if (newVideos.Count == 0) return;
 
-                // 2. Start new instances (Delegated to PlaybackService)
                 await _playbackService.RefreshSlotsAsync(hiddenSlots, newVideos);
             }
             finally
@@ -294,7 +326,6 @@ namespace GridVids.ViewModels
         {
             if (count <= 0) return new List<string>();
 
-            // Always attempt to capture/synchronize from active slots if current batch is empty
             if (_currentVideoBatch == null || _currentVideoBatch.Count == 0)
             {
                 GetCurrentActiveVideoBatch();
@@ -320,8 +351,6 @@ namespace GridVids.ViewModels
                 return result;
             }
 
-            // In multi-video mode, only recycle from _currentVideoBatch if count is small (like a single slot swap) or explicitly requested.
-            // But when generating batches or swapping, ensure we do NOT force the same single video repeatedly unless IsSingleVidEnabled is true.
             if (!IsSingleVidEnabled && _currentVideoBatch != null && _currentVideoBatch.Count > 1)
             {
                 var candidatePool = _currentVideoBatch.Where(v => !string.IsNullOrEmpty(v)).Distinct().ToList();
@@ -352,7 +381,6 @@ namespace GridVids.ViewModels
                 }
             }
 
-            // If we still need more videos, fetch the remainder from the library service
             int needed = count - result.Count;
             if (needed > 0)
             {
@@ -365,8 +393,6 @@ namespace GridVids.ViewModels
                 var freshVideos = await _videoLibraryService.GetRandomVideosAsync(needed, combinedExcluded, IsSingleVidEnabled);
                 result.AddRange(freshVideos);
 
-                // If still short (e.g. library has fewer videos than requested after exclusion),
-                // query library without exclusion to avoid repeating a single video
                 if (result.Count < count && !IsSingleVidEnabled)
                 {
                     int remaining = count - result.Count;
@@ -374,7 +400,6 @@ namespace GridVids.ViewModels
                     result.AddRange(unconstrained);
                 }
 
-                // If still short, only recycle from distinct candidate pool if available
                 if (result.Count < count && _currentVideoBatch != null && _currentVideoBatch.Count > 0)
                 {
                     var distinctBatch = _currentVideoBatch.Where(v => !string.IsNullOrEmpty(v)).Distinct().ToList();

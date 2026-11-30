@@ -61,10 +61,6 @@ public partial class MainWindow : Window
         {
             if (DataContext is MainViewModel vm)
             {
-                if (vm.SelectedDisplayMode == "Scrolling Wall" || vm.IsScrollEnabled)
-                {
-                    WindowState = WindowState.Maximized;
-                }
                 if (Bounds.Width > 0) vm.ContainerWidth = Bounds.Width;
                 if (Bounds.Height > 0) vm.ContainerHeight = Bounds.Height;
                 UpdateFullScreenState();
@@ -80,24 +76,9 @@ public partial class MainWindow : Window
         void AttachVm(MainViewModel vm)
         {
             vm.ShowFolderPickerAsync = ShowFolderPickerAsync;
-            if (vm.SelectedDisplayMode == "Scrolling Wall" || vm.IsScrollEnabled)
-            {
-                WindowState = WindowState.Maximized;
-            }
             if (Bounds.Width > 0) vm.ContainerWidth = Bounds.Width;
             if (Bounds.Height > 0) vm.ContainerHeight = Bounds.Height;
             UpdateFullScreenState();
-
-            vm.PropertyChanged += (s, e) =>
-            {
-                if (e.PropertyName == nameof(MainViewModel.SelectedDisplayMode) || e.PropertyName == nameof(MainViewModel.IsScrollEnabled))
-                {
-                    if (vm.SelectedDisplayMode == "Scrolling Wall" || vm.IsScrollEnabled)
-                    {
-                        WindowState = WindowState.Maximized;
-                    }
-                }
-            };
         }
 
         if (DataContext is MainViewModel initialVm)

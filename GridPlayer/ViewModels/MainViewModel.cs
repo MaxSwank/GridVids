@@ -21,7 +21,6 @@ namespace GridVids.ViewModels
         private List<string> _currentVideoBatch = new();
         public IReadOnlyList<string> CurrentVideoBatch => _currentVideoBatch;
 
-
         public ObservableCollection<VideoSlotViewModel> VideoSlots { get; } = new();
         public ObservableCollection<VideoSlotViewModel> StackSlots { get; } = new();
         public ObservableCollection<VideoSlotViewModel> ScrollSlots { get; } = new();
@@ -53,56 +52,15 @@ namespace GridVids.ViewModels
             }
             _isStackableEnabled = settings.IsStackableEnabled;
             _isScrollEnabled = settings.IsScrollEnabled;
+            _isBoomerangEnabled = settings.IsBoomerangEnabled;
             _scrollSpeed = settings.ScrollSpeed > 0 ? settings.ScrollSpeed : 80.0;
             _selectedScrollDirection = !string.IsNullOrEmpty(settings.SelectedScrollDirection) ? settings.SelectedScrollDirection : "Up";
             _isScrollDown = _selectedScrollDirection == "Down";
             _selectedDelay = settings.SelectedDelay > 0 ? settings.SelectedDelay : 10.0;
-            _selectedCycleDelay = settings.SelectedCycleDelay > 0 ? settings.SelectedCycleDelay : 10.0;
-            _isCycleModesEnabled = settings.IsCycleModesEnabled;
+            _swapDelay = settings.SwapDelay > 0 ? settings.SwapDelay : 2.0;
+            _boomerangDelay = settings.BoomerangDelay > 0 ? settings.BoomerangDelay : 10.0;
+            _stackDelay = settings.StackDelay > 0 ? settings.StackDelay : 2.0;
             _isDebugEnabled = settings.IsDebugEnabled;
-
-            if (!string.IsNullOrEmpty(settings.SelectedDisplayMode))
-            {
-                _selectedDisplayMode = settings.SelectedDisplayMode;
-                switch (settings.SelectedDisplayMode)
-                {
-                    case "Auto-Swap":
-                        _isSwapEnabled = true;
-                        _isStackableEnabled = false;
-                        _isScrollEnabled = false;
-                        _isBoomerangEnabled = false;
-                        break;
-                    case "Stackable":
-                        _isSwapEnabled = false;
-                        _isStackableEnabled = true;
-                        _isScrollEnabled = false;
-                        _isBoomerangEnabled = false;
-                        break;
-                    case "Boomerang":
-                        _isSwapEnabled = false;
-                        _isStackableEnabled = false;
-                        _isScrollEnabled = false;
-                        _isBoomerangEnabled = true;
-                        break;
-                    case "Scrolling Wall":
-                        _isSwapEnabled = false;
-                        _isStackableEnabled = false;
-                        _isScrollEnabled = true;
-                        _isBoomerangEnabled = false;
-                        break;
-                    case "Grid":
-                    default:
-                        _isSwapEnabled = false;
-                        _isStackableEnabled = false;
-                        _isScrollEnabled = false;
-                        _isBoomerangEnabled = false;
-                        break;
-                }
-            }
-            else
-            {
-                SyncSelectedDisplayModeFromFlags();
-            }
 
             _isGridVisible = !_isScrollEnabled;
 
@@ -118,7 +76,6 @@ namespace GridVids.ViewModels
             InitializeRandomizeTimer();
             InitializeStackTimer();
             InitializeBoomerangTimer();
-            InitializeCycleModesTimer();
 
             _rows = settings.Rows > 0 ? settings.Rows : 2;
             _columns = settings.Columns > 0 ? settings.Columns : 2;
@@ -131,11 +88,7 @@ namespace GridVids.ViewModels
                 {
                     if (!t.IsFaulted)
                     {
-                        if (IsCycleModesEnabled)
-                        {
-                            StartCycleModes();
-                        }
-                        else if (IsScrollEnabled) StartScroll();
+                        if (IsScrollEnabled) StartScroll();
                         else _ = ExecutePlayback();
                     }
                 }, TaskScheduler.FromCurrentSynchronizationContext());
@@ -146,8 +99,7 @@ namespace GridVids.ViewModels
         }
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(IsStackableVisible))]
-        [NotifyPropertyChangedFor(nameof(IsScrollVisible))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private int _rows = 2;
 
         private bool _suppressAutoRun = false;
@@ -168,33 +120,20 @@ namespace GridVids.ViewModels
             UpdateGrid();
             ValidateDelay();
             SaveSettings();
-            if (SelectedDisplayMode == "Stackable")
+
+            if (IsStackableEnabled)
             {
-                if (Rows != 2)
-                {
-                    _suppressAutoRun = true;
-                    try { Rows = 2; }
-                    finally { _suppressAutoRun = false; }
-                }
-                if (Columns != 2 && Columns != 4)
-                {
-                    _suppressAutoRun = true;
-                    try { Columns = 2; }
-                    finally { _suppressAutoRun = false; }
-                }
-                IsStackableEnabled = true;
+                _stackQuadrantStep = 0;
+                ClearStackSlots();
             }
-            else if (IsStackableEnabled && (Rows != 2 || (Columns != 2 && Columns != 4)))
-            {
-                IsStackableEnabled = false;
-            }
-            if (IsScrollEnabled && !_isUpdatingDisplayMode)
+
+            if (IsScrollEnabled && !_suppressAutoRun)
             {
                 var batch = GetCurrentActiveVideoBatch();
                 if (batch.Count == 0 && _currentVideoBatch.Count > 0) batch = _currentVideoBatch.ToList();
                 StartScroll(batch);
             }
-            else if (!string.IsNullOrEmpty(VideoPath) && !_suppressAutoRun)
+            else if (!IsScrollEnabled && !string.IsNullOrEmpty(VideoPath) && !_suppressAutoRun)
             {
                 _ = ExecutePlayback(GetCurrentActiveVideoBatch());
             }
@@ -230,8 +169,7 @@ namespace GridVids.ViewModels
         }
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(IsStackableVisible))]
-        [NotifyPropertyChangedFor(nameof(IsScrollVisible))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private int _columns = 2;
 
         partial void OnColumnsChanged(int value)
@@ -239,38 +177,24 @@ namespace GridVids.ViewModels
             UpdateGrid();
             ValidateDelay();
             SaveSettings();
-            if (SelectedDisplayMode == "Stackable")
+
+            if (IsStackableEnabled)
             {
-                if (Rows != 2)
-                {
-                    _suppressAutoRun = true;
-                    try { Rows = 2; }
-                    finally { _suppressAutoRun = false; }
-                }
-                if (Columns != 2 && Columns != 4)
-                {
-                    _suppressAutoRun = true;
-                    try { Columns = 2; }
-                    finally { _suppressAutoRun = false; }
-                }
-                IsStackableEnabled = true;
+                _stackQuadrantStep = 0;
+                ClearStackSlots();
             }
-            else if (IsStackableEnabled && (Rows != 2 || (Columns != 2 && Columns != 4)))
-            {
-                IsStackableEnabled = false;
-            }
-            if (IsScrollEnabled && !_isUpdatingDisplayMode)
+
+            if (IsScrollEnabled && !_suppressAutoRun)
             {
                 var batch = GetCurrentActiveVideoBatch();
                 if (batch.Count == 0 && _currentVideoBatch.Count > 0) batch = _currentVideoBatch.ToList();
                 StartScroll(batch);
             }
-            else if (!string.IsNullOrEmpty(VideoPath) && !_suppressAutoRun)
+            else if (!IsScrollEnabled && !string.IsNullOrEmpty(VideoPath) && !_suppressAutoRun)
             {
                 _ = ExecutePlayback(GetCurrentActiveVideoBatch());
             }
         }
-
 
         [ObservableProperty]
         private string _videoPath = string.Empty;
@@ -324,14 +248,14 @@ namespace GridVids.ViewModels
                 SelectedGrid1 = SelectedGrid1,
                 SelectedGrid2 = SelectedGrid2,
                 SelectedDelay = SelectedDelay,
-                SelectedCycleDelay = SelectedCycleDelay,
+                SwapDelay = SwapDelay,
+                BoomerangDelay = BoomerangDelay,
+                StackDelay = StackDelay,
                 SelectedRandomize = SelectedRandomize,
                 IsRandomSwapEnabled = IsRandomSwapEnabled,
                 IsStackableEnabled = IsStackableEnabled,
                 IsScrollEnabled = IsScrollEnabled,
                 IsBoomerangEnabled = IsBoomerangEnabled,
-                IsCycleModesEnabled = IsCycleModesEnabled,
-                SelectedDisplayMode = SelectedDisplayMode,
                 ScrollSpeed = ScrollSpeed,
                 SelectedScrollDirection = SelectedScrollDirection,
                 IsDebugEnabled = IsDebugEnabled
@@ -345,6 +269,7 @@ namespace GridVids.ViewModels
         partial void OnContainerWidthChanged(double oldValue, double newValue)
         {
             RescaleScrollSlots(oldValue, ContainerHeight, newValue, ContainerHeight);
+            RescaleStackSlots(oldValue, ContainerHeight, newValue, ContainerHeight);
         }
 
         [ObservableProperty]
@@ -353,29 +278,26 @@ namespace GridVids.ViewModels
         partial void OnContainerHeightChanged(double oldValue, double newValue)
         {
             RescaleScrollSlots(ContainerWidth, oldValue, ContainerWidth, newValue);
+            RescaleStackSlots(ContainerWidth, oldValue, ContainerWidth, newValue);
         }
 
         private Random _rnd = new Random();
 
-
         private async Task ExecutePlayback(List<string>? specificVideoList = null)
         {
-            if (_suppressAutoRun && IsVideoPlaying) return; // double check
+            if (_suppressAutoRun && IsVideoPlaying) return;
 
             Debug.WriteLine($"ExecutePlayback called. VideoPath: '{VideoPath}'");
 
-            // Validate VideoPath
             if (string.IsNullOrWhiteSpace(VideoPath))
             {
                 Debug.WriteLine("Error: No video path selected.");
-                // Optionally show an error message to user, for now debug log
                 return;
             }
 
             var handles = VideoSlots.Select(s => s.WindowHandle).ToList();
             if (handles.Any(h => h == IntPtr.Zero))
             {
-                // Warn: Some handles not ready - wait a short while for bindings to populate.
                 Debug.WriteLine("Warning: Some slots don't have handles yet. Waiting up to 2s...");
                 var sw = Stopwatch.StartNew();
                 while (sw.ElapsedMilliseconds < 2000 && handles.Any(h => h == IntPtr.Zero))
@@ -405,7 +327,6 @@ namespace GridVids.ViewModels
                     selectedVideos = new List<string>(distinctInitial);
                     if (selectedVideos.Count < VideoSlots.Count)
                     {
-                        // Strictly recycle/loop through the existing videos without querying the library
                         int idx = 0;
                         while (selectedVideos.Count < VideoSlots.Count && distinctInitial.Count > 0)
                         {
@@ -453,18 +374,11 @@ namespace GridVids.ViewModels
                 StartBoomerang();
             }
 
-            if (IsCycleModesEnabled)
-            {
-                UpdateCycleModesTimerForCurrentMode();
-            }
-
-            if (!IsSwapEnabled && !IsBoomerangEnabled && !IsCycleModesEnabled)
+            if (SelectedRandomize != "None")
             {
                 _ = PreloadNextSlotAsync();
             }
         }
-
-
 
         [ObservableProperty]
         private Avalonia.Controls.SystemDecorations _windowDecorations = Avalonia.Controls.SystemDecorations.Full;
@@ -477,8 +391,6 @@ namespace GridVids.ViewModels
 
         [ObservableProperty]
         private bool _isAutoHideEnabled = true;
-
-
 
         [ObservableProperty]
         private bool _isVideoPlaying = false;
@@ -495,19 +407,18 @@ namespace GridVids.ViewModels
 
             if (IsScrollEnabled)
             {
+                IsGridVisible = false;
                 StartScroll(existingBatch);
             }
             else
             {
+                IsGridVisible = true;
                 await ExecutePlayback(existingBatch);
-                if (IsSwapEnabled) _swapTimer?.Start();
-                if (IsStackableEnabled) UpdateStackTimer();
             }
 
-            if (IsCycleModesEnabled)
-            {
-                StartCycleModes();
-            }
+            if (IsSwapEnabled) _swapTimer?.Start();
+            if (IsStackableEnabled) UpdateStackTimer();
+            if (IsBoomerangEnabled) StartBoomerang();
 
             if (SelectedRandomize != "None")
             {
@@ -523,7 +434,6 @@ namespace GridVids.ViewModels
             _stackTimer?.Stop();
             _scrollTimer?.Stop();
             _boomerangTimer?.Stop();
-            _cycleModesTimer?.Stop();
             _playbackService.StopAll(VideoSlots, StackSlots);
             _playbackService.Stop(ScrollSlots);
             ClearStackSlots();
@@ -534,461 +444,35 @@ namespace GridVids.ViewModels
 
         public void CleanupAllProcesses()
         {
-            IsSwapEnabled = false;
             _swapTimer?.Stop();
             _randomizeTimer?.Stop();
             _stackTimer?.Stop();
             _scrollTimer?.Stop();
             _boomerangTimer?.Stop();
-            _cycleModesTimer?.Stop();
             _playbackService.StopAll(VideoSlots, StackSlots);
             _playbackService.Stop(ScrollSlots);
             StackSlots.Clear();
             ScrollSlots.Clear();
         }
 
-        public ObservableCollection<string> DisplayModeOptions { get; } = new()
-        {
-            "Auto-Swap",
-            "Boomerang",
-            "Grid",
-            "Scrolling Wall",
-            "Stackable"
-        };
         public ObservableCollection<string> GridSizeOptions { get; } = new();
         public ObservableCollection<double> DelayOptions { get; } = new();
-        public ObservableCollection<double> CycleDelayOptions { get; } = new();
         public ObservableCollection<string> RandomizeOptions { get; } = new()
         {
             "Multiple",
             "None"
         };
 
-        private bool _isUpdatingDisplayMode = false;
-
-        [ObservableProperty]
-        private string _selectedDisplayMode = "Grid";
-
-        partial void OnSelectedDisplayModeChanged(string? oldValue, string newValue)
+        public string ActiveModesSummary
         {
-            if (_isUpdatingDisplayMode) return;
-            _isUpdatingDisplayMode = true;
-
-            try
+            get
             {
-                string oldMode = oldValue ?? (IsScrollEnabled ? "Scrolling Wall" : (IsStackableEnabled ? "Stackable" : (IsBoomerangEnabled ? "Boomerang" : (IsSwapEnabled ? "Auto-Swap" : "Grid"))));
-
-                if (oldMode == newValue) return;
-
-                _pendingCycleModeSwitch = false;
-                _isAligningScrollForCycleSwitch = false;
-                _scrolledDistanceInCycle = 0.0;
-
-                // Set default delays based on mode
-                if (newValue == "Boomerang")
-                {
-                    SelectedDelay = 10.0;
-                }
-                else if (newValue is "Stackable" or "Grid" or "Scrolling Wall" or "Auto-Swap")
-                {
-                    SelectedDelay = 2.0;
-                }
-
-                ApplyModeTransition(oldMode, newValue);
-                SaveSettings();
-                if (IsCycleModesEnabled)
-                {
-                    UpdateCycleModesTimerForCurrentMode();
-                }
-            }
-            finally
-            {
-                _isUpdatingDisplayMode = false;
-            }
-        }
-
-        private void ApplyModeTransition(string oldMode, string value)
-        {
-            // Capture existing batch of videos BEFORE changing mode or stopping slots
-            var existingBatch = GetCurrentActiveVideoBatch();
-            if (existingBatch.Count == 0 && _currentVideoBatch.Count > 0)
-            {
-                existingBatch = _currentVideoBatch.ToList();
-            }
-
-            bool wasUsingVideoSlots = (oldMode == "Grid" || oldMode == "Auto-Swap" || oldMode == "Stackable" || oldMode == "Boomerang");
-            bool willUseVideoSlots = (value == "Grid" || value == "Auto-Swap" || value == "Stackable" || value == "Boomerang");
-
-            // Case 1: Seamless switch between Grid, Auto-Swap, Stackable, and Boomerang
-            if (wasUsingVideoSlots && willUseVideoSlots)
-            {
-                if (oldMode == "Auto-Swap") _swapTimer?.Stop();
-                if (oldMode == "Boomerang") StopBoomerang();
-
-                bool transitioningFromStackable = (oldMode == "Stackable" && value != "Stackable");
-
-                if (oldMode == "Stackable")
-                {
-                    _stackTimer?.Stop();
-                    // If transitioning to another mode, do NOT clear stack slots immediately;
-                    // keep them displayed so there is zero blank space while incoming VideoSlots start.
-                    if (!transitioningFromStackable)
-                    {
-                        ClearStackSlots();
-                    }
-                }
-
-                IsScrollEnabled = false;
-                IsGridVisible = true;
-
-                if (value == "Auto-Swap")
-                {
-                    IsBoomerangEnabled = false;
-                    IsSwapEnabled = true;
-                    UpdateGrid();
-                    _swapTimer?.Start();
-                }
-                else if (value == "Stackable")
-                {
-                    IsSwapEnabled = false;
-                    IsBoomerangEnabled = false;
-                    Rows = 2;
-                    if (Columns != 2 && Columns != 4)
-                    {
-                        Columns = 2;
-                    }
-                    IsStackableEnabled = true;
-                    ClearStackSlots();
-                    UpdateGrid();
-                    UpdateStackTimer();
-                }
-                else if (value == "Boomerang")
-                {
-                    IsSwapEnabled = false;
-                    IsBoomerangEnabled = true;
-                    UpdateGrid();
-                    StartBoomerang();
-                }
-                else // "Grid"
-                {
-                    IsSwapEnabled = false;
-                    IsBoomerangEnabled = false;
-                    _isShowingGrid1 = true;
-                    UpdateGrid();
-                }
-
-                if (transitioningFromStackable && existingBatch.Count > 0 && !string.IsNullOrEmpty(VideoPath))
-                {
-                    // Incoming mode needs the video batch that was visible in Stackable.
-                    // Keep StackSlots visible until the new VideoSlots start decoding.
-                    _ = Task.Run(async () =>
-                    {
-                        await ExecutePlayback(existingBatch);
-                        await Task.Delay(600);
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                        {
-                            if (SelectedDisplayMode == "Stackable") return;
-
-                            _isUpdatingDisplayMode = true;
-                            try
-                            {
-                                IsStackableEnabled = false;
-                                ClearStackSlots();
-                            }
-                            finally
-                            {
-                                _isUpdatingDisplayMode = false;
-                            }
-                        });
-                    });
-                }
-                else if (transitioningFromStackable)
-                {
-                    IsStackableEnabled = false;
-                    ClearStackSlots();
-                }
-                else if (IsVideoPlaying && !string.IsNullOrEmpty(VideoPath))
-                {
-                    // For transitions between other video-slot modes (e.g. Grid -> Stackable, Grid -> Boomerang, etc.),
-                    // ensure all base grid slots are actively playing with non-empty videos.
-                    bool needsPlayback = (value == "Stackable") ||
-                                         VideoSlots.Any(s => string.IsNullOrEmpty(s.CurrentVideoPath) || s.CurrentProcess == null || s.CurrentProcess.HasExited);
-                    if (needsPlayback)
-                    {
-                        _ = ExecutePlayback(existingBatch.Count > 0 ? existingBatch : null);
-                    }
-                }
-
-                UpdateRandomizeTimer();
-                return;
-            }
-
-            // Case 2: Transitioning to Scrolling Wall (Keep previous videos playing until scroll wall is ready)
-            if (value == "Scrolling Wall")
-            {
-                _scrolledDistanceInCycle = 0.0;
-                if (oldMode == "Auto-Swap") _swapTimer?.Stop();
-                if (oldMode == "Boomerang") StopBoomerang();
-                if (oldMode == "Stackable")
-                {
-                    _stackTimer?.Stop();
-                    // Keep StackSlots overlay visible while Scrolling Wall buffers
-                }
-
-                IsSwapEnabled = false;
-                IsBoomerangEnabled = false;
-                IsScrollEnabled = true;
-
-                if (existingBatch.Count > 0)
-                {
-                    _currentVideoBatch = existingBatch.ToList();
-                }
-
-                if (!string.IsNullOrEmpty(VideoPath))
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        await StartScrollAsync(existingBatch);
-                        await Task.Delay(600);
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                        {
-                            if (SelectedDisplayMode == "Stackable") return;
-
-                            _isUpdatingDisplayMode = true;
-                            try
-                            {
-                                if (oldMode == "Stackable")
-                                {
-                                    IsStackableEnabled = false;
-                                    ClearStackSlots();
-                                }
-
-                                if (VideoSlots.Any(s => s.CurrentProcess != null && !s.CurrentProcess.HasExited))
-                                {
-                                    _playbackService.Stop(VideoSlots);
-                                    IsGridVisible = false;
-                                }
-                            }
-                            finally
-                            {
-                                _isUpdatingDisplayMode = false;
-                            }
-                        });
-                    });
-                }
-                else if (oldMode == "Stackable")
-                {
-                    IsStackableEnabled = false;
-                    ClearStackSlots();
-                }
-
-                UpdateRandomizeTimer();
-                return;
-            }
-
-            // Case 3: Transitioning from Scrolling Wall to Grid / Auto-Swap / Stackable / Boomerang
-            if (willUseVideoSlots)
-            {
-                // Immediately halt scroll velocity and purge off-screen slots to eliminate GPU/CPU contention.
-                _scrollTimer?.Stop();
-                CleanUpOffScreenScrollSlots();
-
-                IsSwapEnabled = (value == "Auto-Swap");
-                IsBoomerangEnabled = (value == "Boomerang");
-                IsStackableEnabled = (value == "Stackable");
-
-                double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;
-                var dockedSlots = ScrollSlots
-                    .Where(s => s.CollageY >= -2.0 && s.CollageY < (effectiveH - 0.5))
-                    .OrderBy(s => Math.Round(s.CollageY))
-                    .ThenBy(s => s.CollageX)
-                    .ToList();
-
-                if (dockedSlots.Count == 0)
-                {
-                    dockedSlots = ScrollSlots
-                        .Where(s => (s.CollageY + s.CollageHeight) > 0 && s.CollageY < effectiveH)
-                        .OrderBy(s => s.CollageY)
-                        .ThenBy(s => s.CollageX)
-                        .ToList();
-                }
-
-                // 1. Synchronously adopt the batch from docked ScrollSlots into _currentVideoBatch
-                if (dockedSlots.Count > 0)
-                {
-                    existingBatch = dockedSlots
-                        .Select(s => s.CurrentVideoPath)
-                        .Where(p => !string.IsNullOrEmpty(p))
-                        .ToList();
-                }
-                if (existingBatch.Count == 0 && _currentVideoBatch.Count > 0)
-                {
-                    existingBatch = _currentVideoBatch.ToList();
-                }
-                if (existingBatch.Count > 0)
-                {
-                    _currentVideoBatch = existingBatch.ToList();
-                }
-
-                bool canReuseScrollProcesses = (value == "Grid") &&
-                                               dockedSlots.Count > 0 &&
-                                               dockedSlots.Any(s => s.CurrentProcess != null && !s.CurrentProcess.HasExited);
-
-                if (canReuseScrollProcesses)
-                {
-                    _isShowingGrid1 = true;
-                    UpdateGrid();
-
-                    // Pre-populate VideoSlot CurrentVideoPaths immediately to prevent any empty slot states
-                    int count = Math.Min(dockedSlots.Count, VideoSlots.Count);
-                    for (int i = 0; i < count; i++)
-                    {
-                        VideoSlots[i].CurrentVideoPath = dockedSlots[i].CurrentVideoPath;
-                    }
-
-                    _suppressAutoRun = true;
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            // Wait for Avalonia to instantiate target Grid NativeEmbeddingControl HWNDs
-                            int retries = 0;
-                            while (VideoSlots.Any(s => s.WindowHandle == IntPtr.Zero) && retries < 40)
-                            {
-                                await Task.Delay(25);
-                                retries++;
-                            }
-
-                            // Seamless HWND reparenting of running mpv processes from docked ScrollSlots into target VideoSlots
-                            for (int i = 0; i < count; i++)
-                            {
-                                var source = dockedSlots[i];
-                                var target = VideoSlots[i];
-
-                                if (source.WindowHandle != IntPtr.Zero && target.WindowHandle != IntPtr.Zero)
-                                {
-                                    IntPtr mpvHwnd = Win32Interop.FindWindowEx(source.WindowHandle, IntPtr.Zero, null, null);
-                                    if (mpvHwnd != IntPtr.Zero)
-                                    {
-                                        Win32Interop.SetParent(mpvHwnd, target.WindowHandle);
-                                        Win32Interop.SetWindowPos(mpvHwnd, IntPtr.Zero, 0, 0, 0, 0,
-                                            Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
-                                    }
-                                }
-
-                                var proc = source.CurrentProcess;
-                                var video = source.CurrentVideoPath;
-                                var ipc = source.IpcPipeName;
-
-                                // Detach process from scroll slot so it won't be killed when clearing scroll slots
-                                source.CurrentProcess = null;
-                                target.UpdateProcess(proc, video, ipc);
-                            }
-
-                            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                            {
-                                _isUpdatingDisplayMode = true;
-                                _suppressAutoRun = true;
-                                try
-                                {
-                                    IsGridVisible = true;
-                                    StopScroll();
-                                    IsScrollEnabled = false;
-                                    UpdateRandomizeTimer();
-                                }
-                                finally
-                                {
-                                    _suppressAutoRun = false;
-                                    _isUpdatingDisplayMode = false;
-                                }
-                            });
-                        }
-                        catch
-                        {
-                            _suppressAutoRun = false;
-                        }
-                    });
-                }
-                else
-                {
-                    // Synchronously update Grid / Stackable structures and flags
-                    IsScrollEnabled = false;
-                    IsGridVisible = true;
-                    StopScroll();
-
-                    if (value == "Stackable")
-                    {
-                        Rows = 2;
-                        if (Columns != 2 && Columns != 4)
-                        {
-                            Columns = 2;
-                        }
-                        ClearStackSlots();
-                        UpdateGrid();
-                        UpdateStackTimer();
-                    }
-                    else if (value == "Grid")
-                    {
-                        _isShowingGrid1 = true;
-                        UpdateGrid();
-                    }
-                    else if (value == "Auto-Swap")
-                    {
-                        UpdateGrid();
-                        _swapTimer?.Start();
-                    }
-                    else if (value == "Boomerang")
-                    {
-                        UpdateGrid();
-                        StartBoomerang();
-                    }
-
-                    if (existingBatch.Count > 0)
-                    {
-                        int count = Math.Min(existingBatch.Count, VideoSlots.Count);
-                        for (int i = 0; i < count; i++)
-                        {
-                            VideoSlots[i].CurrentVideoPath = existingBatch[i];
-                        }
-                    }
-
-                    if (!string.IsNullOrEmpty(VideoPath))
-                    {
-                        _suppressAutoRun = true;
-                        _ = Task.Run(async () =>
-                        {
-                            try
-                            {
-                                await ExecutePlayback(existingBatch);
-                            }
-                            finally
-                            {
-                                _suppressAutoRun = false;
-                            }
-                        });
-                    }
-                }
-
-                UpdateRandomizeTimer();
-                return;
-            }
-        }
-
-        private void SyncSelectedDisplayModeFromFlags()
-        {
-            if (_isUpdatingDisplayMode) return;
-            _isUpdatingDisplayMode = true;
-            try
-            {
-                if (IsScrollEnabled) SelectedDisplayMode = "Scrolling Wall";
-                else if (IsStackableEnabled) SelectedDisplayMode = "Stackable";
-                else if (IsBoomerangEnabled) SelectedDisplayMode = "Boomerang";
-                else if (IsSwapEnabled) SelectedDisplayMode = "Auto-Swap";
-                else SelectedDisplayMode = "Grid";
-            }
-            finally
-            {
-                _isUpdatingDisplayMode = false;
+                var active = new List<string>();
+                if (IsSwapEnabled) active.Add("Auto-Swap");
+                if (IsBoomerangEnabled) active.Add("Boomerang");
+                if (IsScrollEnabled) active.Add("Scrolling Wall");
+                if (IsStackableEnabled) active.Add("Stackable");
+                return active.Count > 0 ? string.Join(" + ", active) : "Grid";
             }
         }
 
@@ -1001,38 +485,57 @@ namespace GridVids.ViewModels
             DelayOptions.Add(0.5);
             for (int d = 1; d <= 4; d++) DelayOptions.Add(d);
             for (int d = 5; d <= 200; d += 5) DelayOptions.Add(d);
-
-            CycleDelayOptions.Add(10);
-            CycleDelayOptions.Add(15);
-            CycleDelayOptions.Add(20);
-            CycleDelayOptions.Add(30);
-            if (SelectedCycleDelay > 0 && !CycleDelayOptions.Contains(SelectedCycleDelay))
-            {
-                CycleDelayOptions.Add(SelectedCycleDelay);
-                var sorted = CycleDelayOptions.OrderBy(x => x).ToList();
-                CycleDelayOptions.Clear();
-                foreach (var d in sorted) CycleDelayOptions.Add(d);
-            }
         }
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(AreManualControlsEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsRandomizeEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsDelayEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsStackableVisible))]
-        [NotifyPropertyChangedFor(nameof(IsScrollVisible))]
+        [NotifyPropertyChangedFor(nameof(ActiveModesSummary))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
+        [NotifyPropertyChangedFor(nameof(DebugActiveSlotsCount))]
         private bool _isSwapEnabled;
+
         partial void OnIsSwapEnabledChanged(bool value)
         {
-            if (_isUpdatingDisplayMode) return;
             SaveSettings();
-            SelectedDisplayMode = value ? "Auto-Swap" : "Grid";
+
+            if (value)
+            {
+                if (!IsScrollEnabled)
+                {
+                    UpdateGrid();
+                    if (IsVideoPlaying && !string.IsNullOrEmpty(VideoPath))
+                    {
+                        bool needsPlayback = VideoSlots.Any(s => string.IsNullOrEmpty(s.CurrentVideoPath) || s.CurrentProcess == null || s.CurrentProcess.HasExited);
+                        if (needsPlayback)
+                        {
+                            var batch = GetCurrentActiveVideoBatch();
+                            _ = ExecutePlayback(batch.Count > 0 ? batch : null);
+                        }
+                    }
+                }
+                if (_swapTimer != null)
+                {
+                    _swapTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.1, SwapDelay));
+                    _swapTimer.Start();
+                }
+            }
+            else
+            {
+                _swapTimer?.Stop();
+                _isShowingGrid1 = true;
+                if (!IsScrollEnabled)
+                {
+                    UpdateGrid();
+                }
+            }
+
+            UpdateRandomizeTimer();
         }
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsDelayEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsRandomizeEnabled))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private bool _isRandomSwapEnabled = false;
+
         partial void OnIsRandomSwapEnabledChanged(bool value)
         {
             SelectedRandomize = value ? "Multiple" : "None";
@@ -1046,8 +549,9 @@ namespace GridVids.ViewModels
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsDelayEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsRandomizeEnabled))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private string _selectedRandomize = "None";
+
         partial void OnSelectedRandomizeChanged(string value)
         {
             bool swapEnabled = value != "None";
@@ -1061,16 +565,14 @@ namespace GridVids.ViewModels
             _slotsUpdatedInCycle.Clear();
             ClearPreloadedSlot();
 
-            if (value == "Multiple" && IsScrollEnabled)
-            {
-            }
-
             SaveSettings();
             UpdateRandomizeTimer();
         }
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private bool _isSingleVidEnabled;
+
         partial void OnIsSingleVidEnabledChanged(bool value)
         {
             SaveSettings();
@@ -1100,6 +602,7 @@ namespace GridVids.ViewModels
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(DebugActiveSlotsCount))]
         [NotifyPropertyChangedFor(nameof(DebugRecycledBatchCount))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private bool _isDebugEnabled;
 
         partial void OnIsDebugEnabledChanged(bool value)
@@ -1113,9 +616,13 @@ namespace GridVids.ViewModels
         {
             get
             {
-                if (IsScrollEnabled) return ScrollSlots.Count(s => s.IsEffectiveVisible);
-                if (IsStackableEnabled) return StackSlots.Count(s => s.IsEffectiveVisible);
-                return VideoSlots.Count(s => s.IsVisible);
+                int baseCount = IsScrollEnabled
+                    ? ScrollSlots.Count(s => s.IsEffectiveVisible)
+                    : VideoSlots.Count(s => s.IsVisible);
+                int stackCount = IsStackableEnabled
+                    ? StackSlots.Count(s => s.IsEffectiveVisible)
+                    : 0;
+                return baseCount + stackCount;
             }
         }
 
@@ -1126,13 +633,14 @@ namespace GridVids.ViewModels
             get
             {
                 var parts = new List<string>();
-                if (IsCycleModesEnabled) parts.Add($"Cycle ({SelectedCycleDelay}s)");
+                parts.Add($"Grid: {Rows}x{Columns}");
+                if (IsSwapEnabled) parts.Add($"Auto-Swap: {SelectedGrid1} ↔ {SelectedGrid2} ({SwapDelay}s)");
+                if (IsBoomerangEnabled) parts.Add($"Boomerang ({BoomerangDelay}s)");
+                if (IsScrollEnabled) parts.Add($"Scroll: {ScrollSpeed:0} ({SelectedScrollDirection})");
+                if (IsStackableEnabled) parts.Add($"Stackable ({StackDelay}s)");
+                if (IsRandomSwapEnabled) parts.Add($"Random Swap ({SelectedDelay}s)");
                 if (IsSingleVidEnabled) parts.Add("SingleVid: On");
-                if (SelectedRandomize != "None") parts.Add($"Rnd: {SelectedRandomize} ({SelectedDelay}s)");
-                if (IsScrollEnabled) parts.Add($"Speed: {ScrollSpeed:0} ({SelectedScrollDirection})");
-                if (IsSwapEnabled) parts.Add($"Swap: {SelectedGrid1} ↔ {SelectedGrid2}");
-                if (!IsScrollEnabled) parts.Add($"Grid: {Rows}x{Columns}");
-                return parts.Count > 0 ? string.Join(" • ", parts) : "Default settings";
+                return string.Join(" • ", parts);
             }
         }
 
@@ -1176,19 +684,9 @@ namespace GridVids.ViewModels
         }
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(IsScrollVisible))]
         private bool _isFullScreen = false;
 
-        partial void OnIsFullScreenChanged(bool value)
-        {
-        }
-
-        public bool AreManualControlsEnabled => !IsSwapEnabled && !IsStackableEnabled && !IsBoomerangEnabled && !IsCycleModesEnabled;
-        public bool IsRandomizeEnabled => !IsSwapEnabled && !IsStackableEnabled && !IsBoomerangEnabled && !IsCycleModesEnabled;
-        public bool IsDelayEnabled => IsSwapEnabled || IsBoomerangEnabled || IsCycleModesEnabled || (!IsScrollEnabled && AreManualControlsEnabled && SelectedRandomize != "None") || IsStackableEnabled || (IsScrollEnabled && SelectedRandomize == "Multiple");
-
-        public bool IsStackableVisible => !IsSwapEnabled && !IsBoomerangEnabled && !IsCycleModesEnabled && (Rows == 2 && (Columns == 2 || Columns == 4));
-        public bool IsScrollVisible => !IsSwapEnabled && !IsBoomerangEnabled && !IsCycleModesEnabled;
+        public bool IsDelayEnabled => IsRandomSwapEnabled;
 
         private bool _isGridVisible = true;
         public bool IsGridVisible
@@ -1198,77 +696,248 @@ namespace GridVids.ViewModels
         }
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(AreManualControlsEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsRandomizeEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsDelayEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsStackableVisible))]
-        [NotifyPropertyChangedFor(nameof(IsScrollVisible))]
-        private bool _isCycleModesEnabled = false;
-
-        partial void OnIsCycleModesEnabledChanged(bool value)
-        {
-            if (value)
-            {
-                if (SelectedCycleDelay <= 0 || !CycleDelayOptions.Contains(SelectedCycleDelay))
-                {
-                    SelectedCycleDelay = 10.0;
-                }
-            }
-            SaveSettings();
-            if (value)
-            {
-                StartCycleModes();
-            }
-            else
-            {
-                StopCycleModes();
-            }
-        }
-
-        [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(AreManualControlsEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsRandomizeEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsDelayEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsStackableVisible))]
-        [NotifyPropertyChangedFor(nameof(IsScrollVisible))]
+        [NotifyPropertyChangedFor(nameof(ActiveModesSummary))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private bool _isBoomerangEnabled = false;
 
         partial void OnIsBoomerangEnabledChanged(bool value)
         {
-            if (_isUpdatingDisplayMode) return;
             SaveSettings();
-            SelectedDisplayMode = value ? "Boomerang" : "Grid";
+            if (value)
+            {
+                StartBoomerang();
+            }
+            else
+            {
+                StopBoomerang();
+            }
         }
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(AreManualControlsEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsRandomizeEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsDelayEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsStackableVisible))]
-        [NotifyPropertyChangedFor(nameof(IsScrollVisible))]
+        [NotifyPropertyChangedFor(nameof(ActiveModesSummary))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
+        [NotifyPropertyChangedFor(nameof(DebugActiveSlotsCount))]
         private bool _isStackableEnabled = false;
 
         partial void OnIsStackableEnabledChanged(bool value)
         {
-            if (_isUpdatingDisplayMode) return;
             SaveSettings();
-            SelectedDisplayMode = value ? "Stackable" : "Grid";
+            if (value)
+            {
+                if (!IsScrollEnabled && IsVideoPlaying && !string.IsNullOrEmpty(VideoPath))
+                {
+                    bool needsPlayback = VideoSlots.Any(s => string.IsNullOrEmpty(s.CurrentVideoPath) || s.CurrentProcess == null || s.CurrentProcess.HasExited);
+                    if (needsPlayback)
+                    {
+                        var batch = GetCurrentActiveVideoBatch();
+                        _ = ExecutePlayback(batch.Count > 0 ? batch : null);
+                    }
+                }
+                UpdateStackTimer();
+            }
+            else
+            {
+                _stackTimer?.Stop();
+                ClearStackSlots();
+            }
         }
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(AreManualControlsEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsRandomizeEnabled))]
-        [NotifyPropertyChangedFor(nameof(IsDelayEnabled))]
+        [NotifyPropertyChangedFor(nameof(ActiveModesSummary))]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
+        [NotifyPropertyChangedFor(nameof(DebugActiveSlotsCount))]
         private bool _isScrollEnabled = false;
 
         partial void OnIsScrollEnabledChanged(bool value)
         {
-            if (_isUpdatingDisplayMode) return;
             SaveSettings();
-            SelectedDisplayMode = value ? "Scrolling Wall" : "Grid";
+
+            var existingBatch = GetCurrentActiveVideoBatch();
+            if (existingBatch.Count == 0 && _currentVideoBatch.Count > 0)
+            {
+                existingBatch = _currentVideoBatch.ToList();
+            }
+
+            if (value)
+            {
+                if (existingBatch.Count > 0)
+                {
+                    _currentVideoBatch = existingBatch.ToList();
+                }
+
+                if (!string.IsNullOrEmpty(VideoPath))
+                {
+                    _ = StartScrollAndHideGridAsync(existingBatch);
+                }
+                else
+                {
+                    IsGridVisible = false;
+                }
+
+                UpdateRandomizeTimer();
+            }
+            else
+            {
+                // Transitioning from Scrolling Wall back to base Grid (preserving Swap, Boomerang, Stackable states)
+                _scrollTimer?.Stop();
+                CleanUpOffScreenScrollSlots();
+
+                double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;
+                var dockedSlots = ScrollSlots
+                    .Where(s => s.CollageY >= -2.0 && s.CollageY < (effectiveH - 0.5))
+                    .OrderBy(s => Math.Round(s.CollageY))
+                    .ThenBy(s => s.CollageX)
+                    .ToList();
+
+                if (dockedSlots.Count == 0)
+                {
+                    dockedSlots = ScrollSlots
+                        .Where(s => (s.CollageY + s.CollageHeight) > 0 && s.CollageY < effectiveH)
+                        .OrderBy(s => s.CollageY)
+                        .ThenBy(s => s.CollageX)
+                        .ToList();
+                }
+
+                if (dockedSlots.Count > 0)
+                {
+                    existingBatch = dockedSlots
+                        .Select(s => s.CurrentVideoPath)
+                        .Where(p => !string.IsNullOrEmpty(p))
+                        .ToList();
+                }
+                if (existingBatch.Count == 0 && _currentVideoBatch.Count > 0)
+                {
+                    existingBatch = _currentVideoBatch.ToList();
+                }
+                if (existingBatch.Count > 0)
+                {
+                    _currentVideoBatch = existingBatch.ToList();
+                }
+
+                bool canReuseScrollProcesses = !IsSwapEnabled &&
+                                               dockedSlots.Count > 0 &&
+                                               dockedSlots.Any(s => s.CurrentProcess != null && !s.CurrentProcess.HasExited);
+
+                if (canReuseScrollProcesses)
+                {
+                    _isShowingGrid1 = true;
+                    UpdateGrid();
+
+                    int count = Math.Min(dockedSlots.Count, VideoSlots.Count);
+                    for (int i = 0; i < count; i++)
+                    {
+                        VideoSlots[i].CurrentVideoPath = dockedSlots[i].CurrentVideoPath;
+                    }
+
+                    _suppressAutoRun = true;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            int retries = 0;
+                            while (VideoSlots.Any(s => s.WindowHandle == IntPtr.Zero) && retries < 40)
+                            {
+                                await Task.Delay(25);
+                                retries++;
+                            }
+
+                            for (int i = 0; i < count; i++)
+                            {
+                                var source = dockedSlots[i];
+                                var target = VideoSlots[i];
+
+                                if (source.WindowHandle != IntPtr.Zero && target.WindowHandle != IntPtr.Zero)
+                                {
+                                    IntPtr mpvHwnd = Win32Interop.FindWindowEx(source.WindowHandle, IntPtr.Zero, null, null);
+                                    if (mpvHwnd != IntPtr.Zero)
+                                    {
+                                        Win32Interop.SetParent(mpvHwnd, target.WindowHandle);
+                                        Win32Interop.SetWindowPos(mpvHwnd, IntPtr.Zero, 0, 0, 0, 0,
+                                            Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
+                                    }
+                                }
+
+                                var proc = source.CurrentProcess;
+                                var video = source.CurrentVideoPath;
+                                var ipc = source.IpcPipeName;
+
+                                source.CurrentProcess = null;
+                                target.UpdateProcess(proc, video, ipc);
+                            }
+
+                            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            {
+                                _suppressAutoRun = true;
+                                try
+                                {
+                                    IsGridVisible = true;
+                                    StopScroll();
+                                    UpdateRandomizeTimer();
+                                }
+                                finally
+                                {
+                                    _suppressAutoRun = false;
+                                }
+                            });
+                        }
+                        catch
+                        {
+                            _suppressAutoRun = false;
+                        }
+                    });
+                }
+                else
+                {
+                    IsGridVisible = true;
+                    StopScroll();
+                    if (!IsSwapEnabled) _isShowingGrid1 = true;
+                    UpdateGrid();
+
+                    if (existingBatch.Count > 0)
+                    {
+                        int count = Math.Min(existingBatch.Count, VideoSlots.Count);
+                        for (int i = 0; i < count; i++)
+                        {
+                            VideoSlots[i].CurrentVideoPath = existingBatch[i];
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(VideoPath))
+                    {
+                        _suppressAutoRun = true;
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await ExecutePlayback(existingBatch);
+                            }
+                            finally
+                            {
+                                _suppressAutoRun = false;
+                            }
+                        });
+                    }
+                }
+
+                UpdateRandomizeTimer();
+            }
+        }
+
+        private async Task StartScrollAndHideGridAsync(List<string> existingBatch)
+        {
+            await StartScrollAsync(existingBatch);
+            await Task.Delay(600);
+            if (!IsScrollEnabled) return;
+
+            if (VideoSlots.Any(s => s.CurrentProcess != null && !s.CurrentProcess.HasExited))
+            {
+                _playbackService.Stop(VideoSlots);
+            }
+            IsGridVisible = false;
         }
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private string _selectedGrid1 = "2x2";
         partial void OnSelectedGrid1Changed(string value)
         {
@@ -1277,6 +946,7 @@ namespace GridVids.ViewModels
         }
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private string _selectedGrid2 = "3x3";
         partial void OnSelectedGrid2Changed(string value)
         {
@@ -1304,6 +974,7 @@ namespace GridVids.ViewModels
         }
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
         private double _selectedDelay = 10.0;
         partial void OnSelectedDelayChanged(double value)
         {
@@ -1313,23 +984,48 @@ namespace GridVids.ViewModels
                 return;
             }
 
-            if (_swapTimer != null) _swapTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.1, value));
             if (_randomizeTimer != null) _randomizeTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.1, value));
-            if (_stackTimer != null) _stackTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.1, value));
             SaveSettings();
         }
 
         [ObservableProperty]
-        private double _selectedCycleDelay = 10.0;
-        partial void OnSelectedCycleDelayChanged(double value)
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
+        private double _swapDelay = 2.0;
+        partial void OnSwapDelayChanged(double value)
         {
-            if (CycleDelayOptions.Count > 0 && !CycleDelayOptions.Contains(value))
+            if (value < 0.5)
             {
-                SelectedCycleDelay = 10.0;
+                SwapDelay = 0.5;
                 return;
             }
+            if (_swapTimer != null) _swapTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.1, value));
+            SaveSettings();
+        }
 
-            if (_cycleModesTimer != null) UpdateCycleModesTimerForCurrentMode();
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
+        private double _boomerangDelay = 10.0;
+        partial void OnBoomerangDelayChanged(double value)
+        {
+            if (value < 0.5)
+            {
+                BoomerangDelay = 0.5;
+                return;
+            }
+            SaveSettings();
+        }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(DebugModeDetails))]
+        private double _stackDelay = 2.0;
+        partial void OnStackDelayChanged(double value)
+        {
+            if (value < 0.5)
+            {
+                StackDelay = 0.5;
+                return;
+            }
+            if (_stackTimer != null) _stackTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.1, value));
             SaveSettings();
         }
     }

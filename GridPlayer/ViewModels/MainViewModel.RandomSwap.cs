@@ -39,9 +39,9 @@ namespace GridVids.ViewModels
         {
             if (IsScrollEnabled) return;
 
-            var activeSlots = VideoSlots.Where(s => s.WindowHandle != IntPtr.Zero).ToList();
+            var activeSlots = VideoSlots.Where(s => s.IsVisible && s.WindowHandle != IntPtr.Zero).ToList();
 
-            if (_isPreloading || IsSwapEnabled || SelectedRandomize == "None" || !IsVideoPlaying || activeSlots.Count == 0) return;
+            if (_isPreloading || SelectedRandomize == "None" || !IsVideoPlaying || activeSlots.Count == 0) return;
             if (string.IsNullOrWhiteSpace(VideoPath)) return;
 
             _isPreloading = true;
@@ -138,7 +138,7 @@ namespace GridVids.ViewModels
         {
             if (_randomizeTimer == null) return;
 
-            bool shouldRun = !IsSwapEnabled && SelectedRandomize != "None";
+            bool shouldRun = SelectedRandomize != "None";
 
             if (shouldRun)
             {
@@ -167,13 +167,13 @@ namespace GridVids.ViewModels
 
         private async Task ExecuteRandomSwapTickAsync()
         {
-            if (IsSwapEnabled || SelectedRandomize == "None" || !IsVideoPlaying) return;
+            if (SelectedRandomize == "None" || !IsVideoPlaying) return;
             if (string.IsNullOrWhiteSpace(VideoPath)) return;
 
             double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;
             var activeSlots = IsScrollEnabled
                 ? ScrollSlots.Where(s => s.CollageY >= -50 && s.CollageY <= effectiveH && (s.WindowHandle != IntPtr.Zero || !string.IsNullOrEmpty(s.CurrentVideoPath))).ToList()
-                : VideoSlots.Where(s => s.WindowHandle != IntPtr.Zero || !string.IsNullOrEmpty(s.CurrentVideoPath)).ToList();
+                : VideoSlots.Where(s => s.IsVisible && (s.WindowHandle != IntPtr.Zero || !string.IsNullOrEmpty(s.CurrentVideoPath))).ToList();
 
             if (activeSlots.Count == 0) return;
 
