@@ -24,6 +24,8 @@ namespace GridVids.Models
         public bool IsBoomerangEnabled { get; set; } = false;
         public double ScrollSpeed { get; set; } = 80.0;
         public string SelectedScrollDirection { get; set; } = "Up";
+        public bool IsAutoHideEnabled { get; set; } = true;
         public bool IsDebugEnabled { get; set; } = false;
+        public bool IsPlaying { get; set; } = true;
     }
 }

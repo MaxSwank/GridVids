@@ -371,6 +371,66 @@ namespace GridVids.Tests
             Assert.Single(singleVideos.Distinct());
         }
 
+        [Fact]
+        public void Test_StopState_AndAllSettings_PersistAndLoadAtStart()
+        {
+            var tempSettingsPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                var settingsService = new SettingsService(tempSettingsPath);
+                var vm = new MainViewModel(settingsService);
+
+                // Default on fresh install: auto-play enabled
+                Assert.True(vm.ShouldAutoPlayOnStart);
+
+                // Configure settings
+                vm.Rows = 3;
+                vm.Columns = 4;
+                vm.IsMuted = false;
+                vm.Volume = 42;
+                vm.IsAutoHideEnabled = false;
+                vm.IsSloMoEnabled = true;
+                vm.IsSingleVidEnabled = true;
+                vm.IsRandomStartEnabled = false;
+                vm.IsDebugEnabled = true;
+                vm.IsSwapEnabled = true;
+                vm.IsBoomerangEnabled = true;
+                vm.IsStackableEnabled = true;
+
+                // User hits Stop, then closes program
+                vm.Stop();
+                vm.SaveSettings();
+
+                Assert.False(vm.IsVideoPlaying);
+                Assert.False(vm.ShouldAutoPlayOnStart);
+
+                // Re-open program with same settings file
+                var reopened = new MainViewModel(settingsService);
+
+                Assert.False(reopened.ShouldAutoPlayOnStart);
+                Assert.False(reopened.IsVideoPlaying);
+                Assert.Equal(3, reopened.Rows);
+                Assert.Equal(4, reopened.Columns);
+                Assert.False(reopened.IsMuted);
+                Assert.Equal(42, reopened.Volume);
+                Assert.False(reopened.IsAutoHideEnabled);
+                Assert.True(reopened.IsSloMoEnabled);
+                Assert.True(reopened.IsSingleVidEnabled);
+                Assert.False(reopened.IsRandomStartEnabled);
+                Assert.True(reopened.IsDebugEnabled);
+                Assert.True(reopened.IsSwapEnabled);
+                Assert.True(reopened.IsBoomerangEnabled);
+                Assert.True(reopened.IsStackableEnabled);
+            }
+            finally
+            {
+                if (System.IO.File.Exists(tempSettingsPath))
+                {
+                    System.IO.File.Delete(tempSettingsPath);
+                }
+            }
+        }
+
         private (int Phase, bool IsForward, double Speed) GetBoomerangState(double elapsed, double totalDelay)
         {
             double phaseLength = totalDelay / 3.0;

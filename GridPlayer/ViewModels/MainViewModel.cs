@@ -40,8 +40,8 @@ namespace GridVids.ViewModels
             _isSwapEnabled = settings.IsSwapEnabled;
             _isSingleVidEnabled = settings.IsSingleVidEnabled;
             _isRandomStartEnabled = settings.IsRandomStartEnabled;
-            _isMuted = true; // Always start muted
-            _volume = settings.Volume > 0 ? settings.Volume : 10;
+            _isMuted = settings.IsMuted;
+            _volume = Math.Clamp(settings.Volume, 0, 100);
             _selectedGrid1 = !string.IsNullOrEmpty(settings.SelectedGrid1) ? settings.SelectedGrid1 : "2x2";
             _selectedGrid2 = !string.IsNullOrEmpty(settings.SelectedGrid2) ? settings.SelectedGrid2 : "3x3";
             _selectedRandomize = !string.IsNullOrEmpty(settings.SelectedRandomize) ? settings.SelectedRandomize : "None";
@@ -60,14 +60,16 @@ namespace GridVids.ViewModels
             _swapDelay = settings.SwapDelay > 0 ? settings.SwapDelay : 2.0;
             _boomerangDelay = settings.BoomerangDelay > 0 ? settings.BoomerangDelay : 10.0;
             _stackDelay = settings.StackDelay > 0 ? settings.StackDelay : 2.0;
+            _isAutoHideEnabled = settings.IsAutoHideEnabled;
             _isDebugEnabled = settings.IsDebugEnabled;
+            ShouldAutoPlayOnStart = settings.IsPlaying;
 
             _isGridVisible = !_isScrollEnabled;
 
             _isSloMoEnabled = settings.IsSloMoEnabled;
 
             _playbackService.IsRandomStartEnabled = _isRandomStartEnabled;
-            _playbackService.IsMuted = true;
+            _playbackService.IsMuted = _isMuted;
             _playbackService.Volume = _volume;
             _playbackService.IsSloMo = _isSloMoEnabled;
 
@@ -86,11 +88,11 @@ namespace GridVids.ViewModels
                 // Ensure cache is populated before first playback
                 _ = _videoLibraryService.RefreshCacheAsync(_videoPath).ContinueWith(t =>
                 {
-                    if (!t.IsFaulted)
-                    {
-                        if (IsScrollEnabled) StartScroll();
-                        else _ = ExecutePlayback();
-                    }
+                        if (!t.IsFaulted && ShouldAutoPlayOnStart)
+                        {
+                            if (IsScrollEnabled) StartScroll();
+                            else _ = ExecutePlayback();
+                        }
                 }, TaskScheduler.FromCurrentSynchronizationContext());
             }
 
@@ -258,7 +260,9 @@ namespace GridVids.ViewModels
                 IsBoomerangEnabled = IsBoomerangEnabled,
                 ScrollSpeed = ScrollSpeed,
                 SelectedScrollDirection = SelectedScrollDirection,
-                IsDebugEnabled = IsDebugEnabled
+                IsAutoHideEnabled = IsAutoHideEnabled,
+                IsDebugEnabled = IsDebugEnabled,
+                IsPlaying = ShouldAutoPlayOnStart
             };
             _settingsService.SaveSettings(settings);
         }
@@ -392,8 +396,15 @@ namespace GridVids.ViewModels
         [ObservableProperty]
         private bool _isAutoHideEnabled = true;
 
+        partial void OnIsAutoHideEnabledChanged(bool value)
+        {
+            SaveSettings();
+        }
+
         [ObservableProperty]
         private bool _isVideoPlaying = false;
+
+        public bool ShouldAutoPlayOnStart { get; private set; } = true;
 
         [RelayCommand]
         public async Task Play()
@@ -401,9 +412,13 @@ namespace GridVids.ViewModels
             if (string.IsNullOrWhiteSpace(VideoPath)) return;
 
             var existingBatch = GetCurrentActiveVideoBatch();
-            Stop();
+            StopPlaybackOnly();
 
             await Task.Delay(150);
+
+            ShouldAutoPlayOnStart = true;
+            IsVideoPlaying = true;
+            SaveSettings();
 
             if (IsScrollEnabled)
             {
@@ -426,8 +441,7 @@ namespace GridVids.ViewModels
             }
         }
 
-        [RelayCommand]
-        public void Stop()
+        private void StopPlaybackOnly()
         {
             _swapTimer?.Stop();
             _randomizeTimer?.Stop();
@@ -440,6 +454,14 @@ namespace GridVids.ViewModels
             ClearScrollSlots();
             ClearPreloadedSlot();
             IsVideoPlaying = false;
+        }
+
+        [RelayCommand]
+        public void Stop()
+        {
+            StopPlaybackOnly();
+            ShouldAutoPlayOnStart = false;
+            SaveSettings();
         }
 
         public void CleanupAllProcesses()

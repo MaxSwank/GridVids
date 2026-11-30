@@ -66,10 +66,10 @@ public partial class MainWindow : Window
                 UpdateFullScreenState();
                 UpdateDebugPopupPosition();
 
-                if (!string.IsNullOrWhiteSpace(vm.VideoPath))
-                {
-                    await vm.Play();
-                }
+                    if (!string.IsNullOrWhiteSpace(vm.VideoPath) && vm.ShouldAutoPlayOnStart)
+                    {
+                        await vm.Play();
+                    }
             }
         };
 
@@ -194,7 +194,7 @@ public partial class MainWindow : Window
                 {
                     hoveredSlot = vm.VideoSlots.Concat(vm.StackSlots).Concat(vm.ScrollSlots).FirstOrDefault(s => s.WindowHandle == current);
                     if (hoveredSlot != null) break;
-                    
+
                     // Break if we reach the main window handle to avoid climbing too high
                     if (current == this.TryGetPlatformHandle()?.Handle) break;
 
