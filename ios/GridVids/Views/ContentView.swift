@@ -189,12 +189,11 @@ struct ContentView: View {
     }
 
     private func tileCell(index: Int, width: CGFloat, height: CGFloat) -> some View {
-        VideoTileView(
-            player: engine.slots[index].activePlayer,
-            videoGravity: .resizeAspectFill
+        StackableTileView(
+            slot: engine.slots[index],
+            width: width,
+            height: height
         )
-            .frame(width: width, height: height)
-            .clipped()
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
                 engine.swapSlotImmediately(at: index)
@@ -336,9 +335,7 @@ private struct ScrollingWallGridView: View {
                         ForEach(0..<perStrip, id: \.self) { itemIdx in
                             let index = strip * perStrip + itemIdx
                             if index < engine.slots.count {
-                                VideoTileView(player: engine.slots[index].activePlayer, videoGravity: .resizeAspectFill)
-                                    .frame(width: effectiveColWidth, height: effectiveTileHeight)
-                                    .clipped()
+                                StackableTileView(slot: engine.slots[index], width: effectiveColWidth, height: effectiveTileHeight)
                                     .contentShape(Rectangle())
                                     .onTapGesture(count: 2) {
                                         engine.swapSlotImmediately(at: index)
@@ -375,9 +372,7 @@ private struct ScrollingWallGridView: View {
                                 ForEach(0..<perStrip, id: \.self) { col in
                                     let index = row * perStrip + col
                                     if index < engine.slots.count {
-                                        VideoTileView(player: engine.slots[index].activePlayer, videoGravity: .resizeAspectFill)
-                                            .frame(width: naturalWidths[col] * scale, height: effectiveRowHeight * scale)
-                                            .clipped()
+                                        StackableTileView(slot: engine.slots[index], width: naturalWidths[col] * scale, height: effectiveRowHeight * scale)
                                             .contentShape(Rectangle())
                                             .onTapGesture(count: 2) {
                                                 engine.swapSlotImmediately(at: index)
@@ -396,9 +391,7 @@ private struct ScrollingWallGridView: View {
                                 ForEach(0..<perStrip, id: \.self) { col in
                                     let index = row * perStrip + col
                                     if index < engine.slots.count {
-                                        VideoTileView(player: engine.slots[index].activePlayer, videoGravity: .resizeAspectFill)
-                                            .frame(width: tileWidth, height: tileHeight)
-                                            .clipped()
+                                        StackableTileView(slot: engine.slots[index], width: tileWidth, height: tileHeight)
                                             .contentShape(Rectangle())
                                             .onTapGesture(count: 2) {
                                                 engine.swapSlotImmediately(at: index)
@@ -417,6 +410,54 @@ private struct ScrollingWallGridView: View {
             }
         }
         .frame(width: totalWidth, height: totalHeight, alignment: .topLeading)
+        .clipped()
+    }
+}
+
+private struct StackableTileView: View {
+    let slot: VideoSlotController
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            VideoTileView(
+                player: slot.activePlayer,
+                videoGravity: .resizeAspectFill
+            )
+            .frame(width: width, height: height)
+
+            if !slot.stackPlayers.isEmpty {
+                let quadW = width / 2.0
+                let quadH = height / 2.0
+
+                if let tl = slot.stackPlayers[0] {
+                    VideoTileView(player: tl, videoGravity: .resizeAspectFill, hideUntilReady: true)
+                        .frame(width: quadW, height: quadH)
+                        .clipped()
+                        .offset(x: 0, y: 0)
+                }
+                if let tr = slot.stackPlayers[1] {
+                    VideoTileView(player: tr, videoGravity: .resizeAspectFill, hideUntilReady: true)
+                        .frame(width: quadW, height: quadH)
+                        .clipped()
+                        .offset(x: quadW, y: 0)
+                }
+                if let br = slot.stackPlayers[2] {
+                    VideoTileView(player: br, videoGravity: .resizeAspectFill, hideUntilReady: true)
+                        .frame(width: quadW, height: quadH)
+                        .clipped()
+                        .offset(x: quadW, y: quadH)
+                }
+                if let bl = slot.stackPlayers[3] {
+                    VideoTileView(player: bl, videoGravity: .resizeAspectFill, hideUntilReady: true)
+                        .frame(width: quadW, height: quadH)
+                        .clipped()
+                        .offset(x: 0, y: quadH)
+                }
+            }
+        }
+        .frame(width: width, height: height)
         .clipped()
     }
 }

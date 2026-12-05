@@ -53,15 +53,33 @@ struct ControlOverlayView: View {
 
                 Button {
                     onUserInteraction()
+                    engine.toggleStackMode()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.stack.3d.up")
+                        Text("Stack")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(engine.isStackModeEnabled ? .black : .white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 9)
+                    .background(
+                        engine.isStackModeEnabled ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial),
+                        in: Capsule()
+                    )
+                }
+
+                Button {
+                    onUserInteraction()
                     engine.toggleFitMode()
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: "arrow.down.right.and.arrow.up.left")
                         Text("Fit")
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(engine.isFitModeEnabled ? .black : .white)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 9)
                     .background(
                         engine.isFitModeEnabled ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial),
@@ -73,13 +91,13 @@ struct ControlOverlayView: View {
                     onUserInteraction()
                     engine.toggleSloMo()
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: "tortoise.fill")
                         Text("Slo-mo")
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(engine.isSloMoEnabled ? .black : .white)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 9)
                     .background(
                         engine.isSloMoEnabled ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial),
@@ -87,10 +105,83 @@ struct ControlOverlayView: View {
                     )
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .padding(.top, 12)
 
+            if engine.isStackModeEnabled {
+                HStack {
+                    Spacer()
+                    Menu {
+                        ForEach(SettingsStore.stackDelayOptions, id: \.self) { seconds in
+                            Button {
+                                onUserInteraction()
+                                engine.setStackDelay(seconds)
+                            } label: {
+                                HStack {
+                                    Text("\(Int(seconds))s")
+                                    if Int(engine.stackDelaySeconds) == Int(seconds) {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.stack.3d.up.fill")
+                            Text("Stack: \(Int(engine.stackDelaySeconds))s")
+                                .monospacedDigit()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .environment(\.colorScheme, .dark)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+            }
+
             Spacer()
+
+            if engine.isScrollModeEnabled {
+                HStack(spacing: 10) {
+                    Image(systemName: "tortoise.fill")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+
+                    Slider(
+                        value: Binding(
+                            get: { engine.scrollSpeed },
+                            set: { newSpeed in
+                                onUserInteraction()
+                                engine.setScrollSpeed(newSpeed)
+                            }
+                        ),
+                        in: 20...300,
+                        step: 1
+                    )
+                    .tint(.white)
+
+                    Image(systemName: "hare.fill")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+
+                    Text("\(Int(engine.scrollSpeed))")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 28, alignment: .trailing)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(maxWidth: 320)
+                .background(.ultraThinMaterial, in: Capsule())
+                .environment(\.colorScheme, .dark)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
+            }
 
             // Bottom bar: playback controls
             HStack(spacing: 8) {
@@ -162,35 +253,6 @@ struct ControlOverlayView: View {
                     .overlay(.white.opacity(0.25))
 
                 if engine.isScrollModeEnabled {
-                    Menu {
-                        ForEach(SettingsStore.scrollSpeedOptions, id: \.value) { option in
-                            Button {
-                                onUserInteraction()
-                                engine.setScrollSpeed(option.value)
-                            } label: {
-                                HStack {
-                                    Text(option.label)
-                                    if Int(engine.scrollSpeed) == Int(option.value) {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "gauge.medium")
-                            Text(currentSpeedLabel)
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                    }
-
-                    Divider()
-                        .frame(height: 22)
-                        .overlay(.white.opacity(0.25))
-
                     Menu {
                         ForEach(ScrollDirection.allCases, id: \.self) { direction in
                             Button {
@@ -285,11 +347,5 @@ struct ControlOverlayView: View {
             .environment(\.colorScheme, .dark)
             .padding(.bottom, 20)
         }
-    }
-
-    private var currentSpeedLabel: String {
-        SettingsStore.scrollSpeedOptions.min(by: {
-            abs($0.value - engine.scrollSpeed) < abs($1.value - engine.scrollSpeed)
-        })?.label ?? "Med"
     }
 }

@@ -43,6 +43,9 @@ final class VideoSlotController: Identifiable {
     private(set) var activePlayer: AVPlayer?
     private(set) var currentItem: VideoItem?
     private(set) var aspectRatio: CGFloat = 16.0 / 9.0
+    /// Quadrant corner overlay players for Stack mode (0=Top-Left, 1=Top-Right, 2=Bottom-Right, 3=Bottom-Left).
+    /// Lifetime & teardown of these players is managed by GridPlaybackEngine.
+    private(set) var stackPlayers: [Int: AVPlayer] = [:]
 
     private var activeEndObserver: NSObjectProtocol?
 
@@ -58,7 +61,8 @@ final class VideoSlotController: Identifiable {
         instanceIndex: Int = 0,
         isMuted: Bool,
         photoService: PhotoLibraryService,
-        driveService: GoogleDriveService? = nil
+        driveService: GoogleDriveService? = nil,
+        maxResolution: CGSize = CGSize(width: 1280, height: 1280)
     ) async -> StagedSlotPlayback? {
         do {
             let asset: AVAsset
@@ -90,7 +94,7 @@ final class VideoSlotController: Identifiable {
 
             let playerItem = AVPlayerItem(asset: asset)
             playerItem.preferredForwardBufferDuration = 1.0
-            playerItem.preferredMaximumResolution = CGSize(width: 1280, height: 1280)
+            playerItem.preferredMaximumResolution = maxResolution
 
             // Disable any embedded closed captions / subtitle tracks
             if let legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible) {
@@ -201,12 +205,27 @@ final class VideoSlotController: Identifiable {
         activePlayer?.pause()
     }
 
+    func setStackPlayer(_ player: AVPlayer?, forQuadrant quadrant: Int) {
+        if let player {
+            stackPlayers[quadrant] = player
+        } else {
+            stackPlayers.removeValue(forKey: quadrant)
+        }
+    }
+
+    func clearStackPlayers() {
+        if !stackPlayers.isEmpty {
+            stackPlayers.removeAll()
+        }
+    }
+
     func stop() {
         let oldPlayer = activePlayer
         let oldObserver = activeEndObserver
         activePlayer = nil
         activeEndObserver = nil
         currentItem = nil
+        stackPlayers.removeAll()
 
         Self.tearDown(player: oldPlayer, observer: oldObserver)
     }

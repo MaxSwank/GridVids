@@ -82,6 +82,9 @@ final class SettingsStore {
     ]
     static let defaultScrollSpeed: Double = 85.0
 
+    static let stackDelayOptions: [Double] = [2.0, 5.0, 8.0, 10.0]
+    static let defaultStackDelay: Double = 2.0
+
     private enum Keys {
         static let lastSource = "gridvids.lastSource"
         static let swapIntervalSeconds = "gridvids.swapIntervalSeconds"
@@ -93,6 +96,8 @@ final class SettingsStore {
         static let scrollDirection = "gridvids.scrollDirection"
         static let isSloMoEnabled = "gridvids.isSloMoEnabled"
         static let isFitModeEnabled = "gridvids.isFitModeEnabled"
+        static let isStackModeEnabled = "gridvids.isStackModeEnabled"
+        static let stackDelaySeconds = "gridvids.stackDelaySeconds"
     }
 
     private let defaults: UserDefaults
@@ -215,6 +220,29 @@ final class SettingsStore {
         }
         set {
             defaults.set(newValue, forKey: Keys.isFitModeEnabled)
+        }
+    }
+
+    var isStackModeEnabled: Bool {
+        get {
+            defaults.bool(forKey: Keys.isStackModeEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.isStackModeEnabled)
+        }
+    }
+
+    var stackDelaySeconds: Double {
+        get {
+            guard defaults.object(forKey: Keys.stackDelaySeconds) != nil else {
+                return Self.defaultStackDelay
+            }
+            let stored = defaults.double(forKey: Keys.stackDelaySeconds)
+            return min(max(stored, 0.5), 10.0)
+        }
+        set {
+            let clamped = min(max(newValue, 0.5), 10.0)
+            defaults.set(clamped, forKey: Keys.stackDelaySeconds)
         }
     }
 }

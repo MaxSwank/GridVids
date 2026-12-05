@@ -41,6 +41,8 @@ final class GridPlaybackEngine {
     private(set) var isMuted: Bool
     private(set) var isSloMoEnabled: Bool
     private(set) var isFitModeEnabled: Bool
+    private(set) var isStackModeEnabled: Bool
+    private(set) var stackDelaySeconds: Double
     private(set) var swapIntervalSeconds: Double
     private(set) var statusMessage: String?
 
@@ -104,6 +106,11 @@ final class GridPlaybackEngine {
     private var preloadedTargetSlot: Int?
     private var preloadedPlayback: StagedSlotPlayback?
 
+    private var stackLoopTask: Task<Void, Never>?
+    private var stackGeneration: UInt64 = 0
+    private var stackQuadrantStep: Int = 0
+    private var stackOwnedPlaybacks: [(player: AVPlayer, observer: NSObjectProtocol?, itemID: String)] = []
+
     private var displayLink: CADisplayLink?
     private var displayLinkProxy: DisplayLinkProxy?
     private var lastDisplayLinkTimestamp: CFTimeInterval = 0
@@ -135,6 +142,8 @@ final class GridPlaybackEngine {
         self.isMuted = settings.isMuted
         self.isSloMoEnabled = settings.isSloMoEnabled
         self.isFitModeEnabled = settings.isFitModeEnabled
+        self.isStackModeEnabled = settings.isStackModeEnabled
+        self.stackDelaySeconds = settings.stackDelaySeconds
         self.swapIntervalSeconds = settings.swapIntervalSeconds
         let initialVisibleStrips = settings.scrollDirection.isHorizontal ? initialLayout.columns : initialLayout.rows
         self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, extraStrips: 1, direction: settings.scrollDirection)
@@ -453,6 +462,9 @@ final class GridPlaybackEngine {
                     self.beginPreloadingNextSwap()
                     self.restartSwapTimer()
                 }
+                if self.isStackModeEnabled {
+                    self.startStackLoop()
+                }
             }
         }
     }
@@ -464,14 +476,19 @@ final class GridPlaybackEngine {
             isPlaying = false
             swapLoopTask?.cancel()
             swapLoopTask = nil
+            stackLoopTask?.cancel()
+            stackLoopTask = nil
             stopDisplayLink()
             slots.forEach { $0.pause() }
+            stackOwnedPlaybacks.forEach { $0.player.pause() }
         } else {
             if slots.allSatisfy({ $0.activePlayer == nil }) {
                 startGridPlayback()
             } else {
                 isPlaying = true
                 slots.forEach { $0.play() }
+                let rate = playbackRate
+                stackOwnedPlaybacks.forEach { $0.player.playImmediately(atRate: rate) }
                 if isScrollModeEnabled {
                     startDisplayLink()
                     if preloadedScrollStrip == nil && scrollStripPreloadTask == nil {
@@ -483,6 +500,9 @@ final class GridPlaybackEngine {
                     }
                     restartSwapTimer()
                 }
+                if isStackModeEnabled {
+                    startStackLoop(resetCycle: false)
+                }
             }
         }
         updateIdleTimer()
@@ -493,6 +513,7 @@ final class GridPlaybackEngine {
         settings.isMuted = isMuted
         configureAudioSession()
         slots.forEach { $0.setMuted(isMuted) }
+        stackOwnedPlaybacks.forEach { $0.player.isMuted = isMuted }
     }
 
     func toggleSloMo() {
@@ -500,11 +521,38 @@ final class GridPlaybackEngine {
         settings.isSloMoEnabled = isSloMoEnabled
         let rate = playbackRate
         slots.forEach { $0.setPlaybackRate(rate, isPlaying: isPlaying) }
+        for entry in stackOwnedPlaybacks {
+            entry.player.defaultRate = rate
+            if isPlaying {
+                entry.player.rate = rate
+            }
+        }
     }
 
     func toggleFitMode() {
         isFitModeEnabled.toggle()
         settings.isFitModeEnabled = isFitModeEnabled
+    }
+
+    func toggleStackMode() {
+        isStackModeEnabled.toggle()
+        settings.isStackModeEnabled = isStackModeEnabled
+        if isStackModeEnabled {
+            if isPlaying && !library.isEmpty && startupTask == nil {
+                startStackLoop(resetCycle: true)
+            }
+        } else {
+            clearStackOverlays()
+        }
+    }
+
+    func setStackDelay(_ seconds: Double) {
+        let clamped = min(max(seconds, 0.5), 10.0)
+        stackDelaySeconds = clamped
+        settings.stackDelaySeconds = clamped
+        if isStackModeEnabled && isPlaying && startupTask == nil {
+            startStackLoop(resetCycle: false)
+        }
     }
 
     func setSwapInterval(_ seconds: Double) {
@@ -607,6 +655,7 @@ final class GridPlaybackEngine {
         scrollRowRecycleTasks.values.forEach { $0.cancel() }
         scrollRowRecycleTasks.removeAll()
         clearScrollStripPreload()
+        clearStackOverlays()
 
         scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, extraStrips: extraScrollStrips, direction: scrollDirection)
 
@@ -685,6 +734,7 @@ final class GridPlaybackEngine {
         scrollRowRecycleTasks.values.forEach { $0.cancel() }
         scrollRowRecycleTasks.removeAll()
         clearScrollStripPreload()
+        clearStackOverlays()
         swapQueue = ShuffledSlotQueue(slotCount: newLayout.slotCount)
         swapsCompletedInCycle = 0
         scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, extraStrips: extraScrollStrips, direction: scrollDirection)
@@ -750,8 +800,11 @@ final class GridPlaybackEngine {
                 isPlaying = false
                 swapLoopTask?.cancel()
                 swapLoopTask = nil
+                stackLoopTask?.cancel()
+                stackLoopTask = nil
                 stopDisplayLink()
                 slots.forEach { $0.pause() }
+                stackOwnedPlaybacks.forEach { $0.player.pause() }
                 updateIdleTimer()
             }
         case .active:
@@ -759,6 +812,8 @@ final class GridPlaybackEngine {
                 wasPlayingBeforeBackground = false
                 isPlaying = true
                 slots.forEach { $0.play() }
+                let rate = playbackRate
+                stackOwnedPlaybacks.forEach { $0.player.playImmediately(atRate: rate) }
                 if isScrollModeEnabled {
                     startDisplayLink()
                     if preloadedScrollStrip == nil && scrollStripPreloadTask == nil {
@@ -769,6 +824,9 @@ final class GridPlaybackEngine {
                         beginPreloadingNextSwap()
                     }
                     restartSwapTimer()
+                }
+                if isStackModeEnabled {
+                    startStackLoop(resetCycle: false)
                 }
                 updateIdleTimer()
             }
@@ -1107,6 +1165,8 @@ final class GridPlaybackEngine {
         scrollRowRecycleTasks.values.forEach { $0.cancel() }
         scrollRowRecycleTasks.removeAll()
         clearScrollStripPreload()
+        clearStackOverlays()
+        clearStackOverlays()
         clearPreload()
     }
 
@@ -1242,5 +1302,235 @@ final class GridPlaybackEngine {
                 nextFire = candidate > now ? candidate : now.advanced(by: .seconds(interval))
             }
         }
+    }
+
+    // MARK: - Stackable 4-Corner Overlay Mode
+
+    private func clearStackOverlays(keepLoopRunning: Bool = false) {
+        if !keepLoopRunning {
+            stackGeneration &+= 1
+            stackLoopTask?.cancel()
+            stackLoopTask = nil
+        }
+        stackQuadrantStep = 0
+        slots.forEach { $0.clearStackPlayers() }
+
+        let oldEntries = stackOwnedPlaybacks
+        stackOwnedPlaybacks.removeAll()
+        for entry in oldEntries {
+            if let obs = entry.observer {
+                NotificationCenter.default.removeObserver(obs)
+            }
+            entry.player.pause()
+            entry.player.replaceCurrentItem(with: nil)
+        }
+    }
+
+    private func startStackLoop(resetCycle: Bool = true) {
+        stackLoopTask?.cancel()
+        stackLoopTask = nil
+        if resetCycle {
+            clearStackOverlays()
+        }
+        guard isStackModeEnabled, isPlaying, !library.isEmpty else { return }
+
+        stackGeneration &+= 1
+        let stackGen = stackGeneration
+        let generation = playbackGeneration
+
+        stackLoopTask = Task { [weak self] in
+            let clock = ContinuousClock()
+            while !Task.isCancelled {
+                guard let self else { break }
+                let delay = max(0.5, self.stackDelaySeconds)
+                try? await clock.sleep(for: .seconds(delay))
+                guard !Task.isCancelled,
+                      self.isStackModeEnabled,
+                      self.isPlaying,
+                      self.playbackGeneration == generation,
+                      self.stackGeneration == stackGen else {
+                    break
+                }
+                await self.performStackTick(generation: generation, stackGen: stackGen)
+            }
+        }
+    }
+
+    private func performStackTick(generation: UInt64, stackGen: UInt64) async {
+        guard isStackModeEnabled, isPlaying, playbackGeneration == generation, stackGeneration == stackGen else { return }
+        guard !library.isEmpty, !slots.isEmpty else { return }
+
+        if stackQuadrantStep < 4 {
+            // Clockwise corners: 0 = Top-Left, 1 = Top-Right, 2 = Bottom-Right, 3 = Bottom-Left
+            let quadIndex = stackQuadrantStep
+            stackQuadrantStep += 1
+
+            let slotCount = slots.count
+            // Every tile gets its own distinct random video for this quadrant
+            let uniqueCount = slotCount
+
+            var excludedIDs = Set(slots.compactMap { $0.currentItem?.id })
+            for entry in stackOwnedPlaybacks {
+                excludedIDs.insert(entry.itemID)
+            }
+
+            let candidates = library.pickRandomItems(
+                count: max(uniqueCount * 3, min(library.count, uniqueCount * 3)),
+                excluding: excludedIDs
+            )
+            guard !candidates.isEmpty else { return }
+
+            let muted = isMuted
+            let service = photoService
+            let drive = driveService
+            let lowRes = CGSize(width: 480, height: 480)
+
+            var preparedBySlot: [Int: StagedSlotPlayback] = [:]
+            await withTaskGroup(of: (Int, StagedSlotPlayback?).self) { group in
+                for slotIndex in 0..<uniqueCount {
+                    var list = [candidates[slotIndex % candidates.count]]
+                    if candidates.count > uniqueCount {
+                        for extra in stride(from: uniqueCount + slotIndex, to: candidates.count, by: uniqueCount) {
+                            list.append(candidates[extra])
+                        }
+                    }
+                    group.addTask {
+                        for item in list {
+                            if Task.isCancelled { return (slotIndex, nil) }
+                            if let staged = await VideoSlotController.prepareStaged(
+                                item: item,
+                                totalInstances: 1,
+                                instanceIndex: 0,
+                                isMuted: muted,
+                                photoService: service,
+                                driveService: drive,
+                                maxResolution: lowRes
+                            ) {
+                                return (slotIndex, staged)
+                            }
+                        }
+                        return (slotIndex, nil)
+                    }
+                }
+
+                for await (slotIndex, staged) in group {
+                    if let staged {
+                        preparedBySlot[slotIndex] = staged
+                    }
+                }
+            }
+
+            guard !Task.isCancelled,
+                  isStackModeEnabled,
+                  isPlaying,
+                  playbackGeneration == generation,
+                  stackGeneration == stackGen else {
+                preparedBySlot.values.forEach { $0.discard() }
+                return
+            }
+
+            guard !preparedBySlot.isEmpty else { return }
+
+            let rate = playbackRate
+            for (slotIndex, staged) in preparedBySlot where slotIndex < slots.count {
+                let obs = staged.takeEndObserver()
+                staged.player.isMuted = isMuted
+                staged.player.defaultRate = rate
+                stackOwnedPlaybacks.append((player: staged.player, observer: obs, itemID: staged.item.id))
+                slots[slotIndex].setStackPlayer(staged.player, forQuadrant: quadIndex)
+                staged.player.playImmediately(atRate: rate)
+            }
+
+            // Once all 4 corners cover 100% of each base tile in 2x2 grid mode, pause hidden base tiles
+            if quadIndex == 3 && !isScrollModeEnabled && slotCount <= 4 {
+                slots.forEach { $0.pause() }
+            }
+        } else {
+            // All 4 corners have been stacked: refresh base videos (in Grid mode), then clear stack overlays
+            stackQuadrantStep = 0
+
+            if !isScrollModeEnabled {
+                await refreshBaseSlotsUnderStack(generation: generation, stackGen: stackGen)
+            }
+
+            guard !Task.isCancelled,
+                  isStackModeEnabled,
+                  isPlaying,
+                  playbackGeneration == generation,
+                  stackGeneration == stackGen else {
+                return
+            }
+
+            clearStackOverlays(keepLoopRunning: true)
+            slots.forEach { $0.play() }
+        }
+    }
+
+    private func refreshBaseSlotsUnderStack(generation: UInt64, stackGen: UInt64) async {
+        let slotCount = slots.count
+        guard slotCount > 0, !library.isEmpty else { return }
+
+        var excludedIDs = Set(slots.compactMap { $0.currentItem?.id })
+        for entry in stackOwnedPlaybacks {
+            excludedIDs.insert(entry.itemID)
+        }
+        let candidates = library.pickRandomItems(
+            count: max(slotCount * 3, min(library.count, slotCount * 3)),
+            excluding: excludedIDs
+        )
+        guard !candidates.isEmpty else { return }
+
+        let muted = isMuted
+        let service = photoService
+        let drive = driveService
+
+        var prepared: [Int: StagedSlotPlayback] = [:]
+        await withTaskGroup(of: (Int, StagedSlotPlayback?).self) { group in
+            for slotIndex in 0..<slotCount {
+                var list = [candidates[slotIndex % candidates.count]]
+                if candidates.count > slotCount {
+                    for extra in stride(from: slotCount + slotIndex, to: candidates.count, by: slotCount) {
+                        list.append(candidates[extra])
+                    }
+                }
+                group.addTask {
+                    for item in list {
+                        if Task.isCancelled { return (slotIndex, nil) }
+                        if let staged = await VideoSlotController.prepareStaged(
+                            item: item,
+                            totalInstances: 1,
+                            instanceIndex: 0,
+                            isMuted: muted,
+                            photoService: service,
+                            driveService: drive
+                        ) {
+                            return (slotIndex, staged)
+                        }
+                    }
+                    return (slotIndex, nil)
+                }
+            }
+            for await (slotIndex, staged) in group {
+                if let staged {
+                    prepared[slotIndex] = staged
+                }
+            }
+        }
+
+        guard !Task.isCancelled,
+              isStackModeEnabled,
+              isPlaying,
+              playbackGeneration == generation,
+              stackGeneration == stackGen else {
+            prepared.values.forEach { $0.discard() }
+            return
+        }
+
+        for (slotIndex, staged) in prepared where slotIndex < slots.count {
+            slots[slotIndex].commit(staged, isMuted: isMuted, rate: playbackRate, shouldPlay: true)
+        }
+
+        // Brief buffer delay so refreshed base videos render their first frame before clearing overlays
+        try? await Task.sleep(for: .milliseconds(450))
     }
 }
