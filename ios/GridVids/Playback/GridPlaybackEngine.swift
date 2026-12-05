@@ -56,8 +56,23 @@ final class GridPlaybackEngine {
         scrollDirection.isHorizontal ? gridLayout.columns : gridLayout.rows
     }
 
+    /// Use 2 extra off-screen strips whenever total slots stay <= 15 (covers 2x2 [8], 3x2 [10/12], and 3x3 [15]).
+    /// That gives every wrapped strip a full tile-height of off-screen runway to load, seek, and paint
+    /// its first decoded frames onto AVPlayerLayer well before entering the visible viewport.
+    private var extraScrollStrips: Int {
+        let stripSize = scrollDirection.isHorizontal ? gridLayout.rows : gridLayout.columns
+        let twoExtraTotal = (visibleStripCount + 2) * stripSize
+        return twoExtraTotal <= 15 ? 2 : 1
+    }
+
+    /// Only pre-stage an additional hidden strip when we only have 1 off-screen strip AND decoder budget allows.
+    /// With 2 off-screen strips, the far off-screen strip itself IS the preloading runway.
+    private var canPreloadScrollStrip: Bool {
+        extraScrollStrips == 1 && (activeSlotCount + itemsPerStrip <= 12)
+    }
+
     var activeStripCount: Int {
-        isScrollModeEnabled ? (visibleStripCount + 1) : gridLayout.rows
+        isScrollModeEnabled ? (visibleStripCount + extraScrollStrips) : gridLayout.rows
     }
 
     var itemsPerStrip: Int {
@@ -83,6 +98,9 @@ final class GridPlaybackEngine {
     private var preloadTask: Task<StagedSlotPlayback?, Never>?
     private var manualSwapTasks: [Int: Task<Void, Never>] = [:]
     private var scrollRowRecycleTasks: [Int: Task<Void, Never>] = [:]
+    private var scrollStripPreloadTask: Task<[Int: StagedSlotPlayback], Never>?
+    private var scrollStripPreloadID: UInt64 = 0
+    private var preloadedScrollStrip: [Int: StagedSlotPlayback]?
     private var preloadedTargetSlot: Int?
     private var preloadedPlayback: StagedSlotPlayback?
 
@@ -119,7 +137,7 @@ final class GridPlaybackEngine {
         self.isFitModeEnabled = settings.isFitModeEnabled
         self.swapIntervalSeconds = settings.swapIntervalSeconds
         let initialVisibleStrips = settings.scrollDirection.isHorizontal ? initialLayout.columns : initialLayout.rows
-        self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, direction: settings.scrollDirection)
+        self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, extraStrips: 1, direction: settings.scrollDirection)
 
         configureAudioSession()
     }
@@ -308,14 +326,14 @@ final class GridPlaybackEngine {
 
         swapQueue = ShuffledSlotQueue(slotCount: gridLayout.slotCount)
         swapsCompletedInCycle = 0
-        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, direction: scrollDirection)
+        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, extraStrips: extraScrollStrips, direction: scrollDirection)
         isPlaying = true
         isPreparingGrid = true
         updateIdleTimer()
 
-        // Pick a generous candidate pool so each slot can immediately skip iCloud-only or unreadable items
-        let candidateCount = min(library.count, slotCount * 3)
-        let candidates = library.pickRandomItems(count: max(slotCount, candidateCount))
+        // Pick a generous candidate pool (at least 3 per slot) so no slot is left blank if a clip fails
+        let candidateCount = max(slotCount * 3, min(library.count, slotCount * 3))
+        let candidates = library.pickRandomItems(count: candidateCount)
         let instanceCounts = Dictionary(grouping: candidates.prefix(slotCount), by: \.id).mapValues(\.count)
         var instanceIndices: [String: [Int]] = [:]
         for (id, count) in instanceCounts {
@@ -430,6 +448,7 @@ final class GridPlaybackEngine {
                 }
                 if self.isScrollModeEnabled {
                     self.startDisplayLink()
+                    self.beginPreloadingNextScrollStrip()
                 } else {
                     self.beginPreloadingNextSwap()
                     self.restartSwapTimer()
@@ -455,6 +474,9 @@ final class GridPlaybackEngine {
                 slots.forEach { $0.play() }
                 if isScrollModeEnabled {
                     startDisplayLink()
+                    if preloadedScrollStrip == nil && scrollStripPreloadTask == nil {
+                        beginPreloadingNextScrollStrip()
+                    }
                 } else {
                     if preloadedTargetSlot == nil {
                         beginPreloadingNextSwap()
@@ -584,8 +606,9 @@ final class GridPlaybackEngine {
         clearPreload()
         scrollRowRecycleTasks.values.forEach { $0.cancel() }
         scrollRowRecycleTasks.removeAll()
+        clearScrollStripPreload()
 
-        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, direction: scrollDirection)
+        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, extraStrips: extraScrollStrips, direction: scrollDirection)
 
         let targetCount = activeSlotCount
         if slots.count > targetCount {
@@ -617,7 +640,7 @@ final class GridPlaybackEngine {
         scrollDirection = newDirection
         settings.scrollDirection = newDirection
         if axisChanged {
-            scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, direction: newDirection)
+            scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, extraStrips: extraScrollStrips, direction: newDirection)
             if isScrollModeEnabled && activeSlotCount != oldSlotCount {
                 let targetCount = activeSlotCount
                 if slots.count > targetCount {
@@ -661,9 +684,10 @@ final class GridPlaybackEngine {
         clearPreload()
         scrollRowRecycleTasks.values.forEach { $0.cancel() }
         scrollRowRecycleTasks.removeAll()
+        clearScrollStripPreload()
         swapQueue = ShuffledSlotQueue(slotCount: newLayout.slotCount)
         swapsCompletedInCycle = 0
-        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, direction: scrollDirection)
+        scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: visibleStripCount, extraStrips: extraScrollStrips, direction: scrollDirection)
 
         if isScrollModeEnabled {
             if newCount < oldCount {
@@ -737,6 +761,9 @@ final class GridPlaybackEngine {
                 slots.forEach { $0.play() }
                 if isScrollModeEnabled {
                     startDisplayLink()
+                    if preloadedScrollStrip == nil && scrollStripPreloadTask == nil {
+                        beginPreloadingNextScrollStrip()
+                    }
                 } else {
                     if preloadedTargetSlot == nil {
                         beginPreloadingNextSwap()
@@ -752,10 +779,10 @@ final class GridPlaybackEngine {
 
     // MARK: - Scrolling Wall DisplayLink & Row Recycling
 
-    private static func initialScrollOffsets(visibleRows: Int, direction: ScrollDirection) -> [Double] {
-        let totalStrips = visibleRows + 1
+    private static func initialScrollOffsets(visibleRows: Int, extraStrips: Int, direction: ScrollDirection) -> [Double] {
+        let totalStrips = visibleRows + extraStrips
         if direction.isPositiveDirection {
-            return (0..<totalStrips).map { Double($0 - 1) }
+            return (0..<totalStrips).map { Double($0 - extraStrips) }
         } else {
             return (0..<totalStrips).map { Double($0) }
         }
@@ -829,6 +856,113 @@ final class GridPlaybackEngine {
         }
     }
 
+    private func clearScrollStripPreload() {
+        scrollStripPreloadID &+= 1
+        scrollStripPreloadTask?.cancel()
+        scrollStripPreloadTask = nil
+        if let staged = preloadedScrollStrip {
+            for item in staged.values {
+                item.discard()
+            }
+            preloadedScrollStrip = nil
+        }
+    }
+
+    /// Preloads a full strip of ready-to-play, seeked videos off-screen ahead of time
+    /// so the next wrapped scroll strip commits instantaneously without any blank gap.
+    private func beginPreloadingNextScrollStrip() {
+        clearScrollStripPreload()
+        guard isScrollModeEnabled, isPlaying, canPreloadScrollStrip, !library.isEmpty else { return }
+
+        let stripSize = itemsPerStrip
+        guard stripSize > 0 else { return }
+
+        let activeIDs = Set(slots.compactMap { $0.currentItem?.id })
+        let candidates = library.pickRandomItems(count: max(stripSize * 3, min(library.count, stripSize * 3)), excluding: activeIDs)
+        guard !candidates.isEmpty else { return }
+
+        let generation = playbackGeneration
+        let preloadID = scrollStripPreloadID
+        let muted = isMuted
+        let service = photoService
+        let drive = driveService
+
+        scrollStripPreloadTask = Task { [weak self] in
+            var prepared: [Int: StagedSlotPlayback] = [:]
+            var skippedIDs: [String] = []
+
+            await withTaskGroup(of: (Int, StagedSlotPlayback?, [String]).self) { group in
+                for itemIdx in 0..<stripSize {
+                    let primary = candidates[itemIdx % candidates.count]
+                    var list = [primary]
+                    if candidates.count > stripSize {
+                        for extra in stride(from: stripSize + itemIdx, to: candidates.count, by: stripSize) {
+                            list.append(candidates[extra])
+                        }
+                    }
+
+                    group.addTask {
+                        var skipped: [String] = []
+                        for item in list {
+                            if Task.isCancelled { return (itemIdx, nil, skipped) }
+                            if let staged = await VideoSlotController.prepareStaged(
+                                item: item,
+                                totalInstances: 1,
+                                instanceIndex: 0,
+                                isMuted: muted,
+                                photoService: service,
+                                driveService: drive
+                            ) {
+                                return (itemIdx, staged, skipped)
+                            }
+                            skipped.append(item.id)
+                        }
+                        return (itemIdx, nil, skipped)
+                    }
+                }
+
+                for await (itemIdx, staged, skipped) in group {
+                    skippedIDs.append(contentsOf: skipped)
+                    if let staged {
+                        prepared[itemIdx] = staged
+                    }
+                }
+            }
+
+            guard let self, !Task.isCancelled, self.playbackGeneration == generation else {
+                for staged in prepared.values {
+                    staged.discard()
+                }
+                return [:]
+            }
+
+            for badID in skippedIDs where !badID.hasPrefix("gdrive:") {
+                self.library.removeItem(id: badID)
+            }
+            self.videoCount = self.library.count
+
+            // Only cache if nobody already claimed this preload task
+            if self.scrollStripPreloadID == preloadID {
+                self.preloadedScrollStrip = prepared
+                self.scrollStripPreloadTask = nil
+            }
+            return prepared
+        }
+    }
+
+    private func commitStagedStrip(_ prepared: [Int: StagedSlotPlayback], toRow rowIndex: Int) {
+        let stripSize = itemsPerStrip
+        let startSlot = rowIndex * stripSize
+        for (itemIdx, staged) in prepared {
+            let slotIndex = startSlot + itemIdx
+            if slotIndex < slots.count {
+                slots[slotIndex].commit(staged, isMuted: isMuted, rate: playbackRate, shouldPlay: isPlaying)
+            } else {
+                staged.discard()
+            }
+        }
+    }
+
     private func recycleScrollRow(_ rowIndex: Int) {
         guard !library.isEmpty else { return }
         let stripSize = itemsPerStrip
@@ -838,8 +972,56 @@ final class GridPlaybackEngine {
 
         scrollRowRecycleTasks[rowIndex]?.cancel()
 
+        // Fast path: commit the already-preloaded off-screen strip instantaneously (zero blank frame),
+        // then start preloading the next strip shortly after old decoders are released.
+        if let ready = preloadedScrollStrip {
+            preloadedScrollStrip = nil
+            scrollStripPreloadTask = nil
+            commitStagedStrip(ready, toRow: rowIndex)
+            let gen = playbackGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                guard let self, self.playbackGeneration == gen else { return }
+                if self.preloadedScrollStrip == nil && self.scrollStripPreloadTask == nil {
+                    self.beginPreloadingNextScrollStrip()
+                }
+            }
+            return
+        }
+
+        // In-flight path: claim and await the background preload that is already underway
+        if let inFlight = scrollStripPreloadTask {
+            scrollStripPreloadID &+= 1
+            scrollStripPreloadTask = nil
+            let generation = playbackGeneration
+
+            scrollRowRecycleTasks[rowIndex] = Task { [weak self] in
+                let prepared = await inFlight.value
+                guard let self, !Task.isCancelled, self.playbackGeneration == generation else {
+                    for staged in prepared.values {
+                        staged.discard()
+                    }
+                    return
+                }
+                self.scrollRowRecycleTasks[rowIndex] = nil
+                self.commitStagedStrip(prepared, toRow: rowIndex)
+                if self.preloadedScrollStrip == nil && self.scrollStripPreloadTask == nil {
+                    self.beginPreloadingNextScrollStrip()
+                }
+            }
+            return
+        }
+
+        // Release the wrapped strip's old hardware decoders immediately while it is completely off-screen
+        // (with extraScrollStrips == 2 it has a full tile-height runway before entering the viewport)
+        // so total concurrent decoders stay strictly bounded.
+        if !canPreloadScrollStrip {
+            for slotIndex in startSlot..<endSlot {
+                slots[slotIndex].stop()
+            }
+        }
+
         let activeIDs = Set(slots.compactMap { $0.currentItem?.id })
-        let candidates = library.pickRandomItems(count: min(library.count, stripSize * 3), excluding: activeIDs)
+        let candidates = library.pickRandomItems(count: max(stripSize * 3, min(library.count, stripSize * 3)), excluding: activeIDs)
         guard !candidates.isEmpty else { return }
 
         let generation = playbackGeneration
@@ -906,6 +1088,9 @@ final class GridPlaybackEngine {
             for (slotIndex, staged) in prepared where slotIndex < self.slots.count {
                 self.slots[slotIndex].commit(staged, isMuted: self.isMuted, rate: self.playbackRate, shouldPlay: self.isPlaying)
             }
+            if self.preloadedScrollStrip == nil && self.scrollStripPreloadTask == nil {
+                self.beginPreloadingNextScrollStrip()
+            }
         }
     }
 
@@ -921,6 +1106,7 @@ final class GridPlaybackEngine {
         manualSwapTasks.removeAll()
         scrollRowRecycleTasks.values.forEach { $0.cancel() }
         scrollRowRecycleTasks.removeAll()
+        clearScrollStripPreload()
         clearPreload()
     }
 

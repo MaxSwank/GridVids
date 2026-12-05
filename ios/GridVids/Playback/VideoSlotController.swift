@@ -76,7 +76,10 @@ final class VideoSlotController: Identifiable {
 
             let cmDuration = try? await asset.load(.duration)
             let durationSeconds = cmDuration.map { CMTimeGetSeconds($0) } ?? 0
-            let aspectRatio = await loadAspectRatio(for: asset)
+            guard let aspectRatio = await loadDecodableAspectRatio(for: asset) else {
+                print("[GridVids] Skipping non-decodable video: \(item.displayName)")
+                return nil
+            }
             let startSeconds = RandomStartCalculator.startSeconds(
                 duration: durationSeconds,
                 totalInstances: totalInstances,
@@ -87,6 +90,7 @@ final class VideoSlotController: Identifiable {
 
             let playerItem = AVPlayerItem(asset: asset)
             playerItem.preferredForwardBufferDuration = 1.0
+            playerItem.preferredMaximumResolution = CGSize(width: 1280, height: 1280)
 
             // Disable any embedded closed captions / subtitle tracks
             if let legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible) {
@@ -113,10 +117,11 @@ final class VideoSlotController: Identifiable {
                 return nil
             }
 
-            if startSeconds > 0.25 {
-                let seekTime = CMTime(seconds: startSeconds, preferredTimescale: 600)
-                let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
-                await boundedSeek(player: stagedPlayer, to: seekTime, tolerance: tolerance, maxWaitSeconds: 0.8)
+            let safeStart = durationSeconds > 3.0 ? min(startSeconds, durationSeconds - 2.0) : 0
+            if safeStart > 0.25 {
+                let seekTime = CMTime(seconds: safeStart, preferredTimescale: 600)
+                let tolerance = CMTime(seconds: 2.0, preferredTimescale: 600)
+                await boundedSeek(player: stagedPlayer, to: seekTime, tolerance: tolerance, maxWaitSeconds: 1.5)
             }
 
             guard !Task.isCancelled else {
@@ -161,10 +166,17 @@ final class VideoSlotController: Identifiable {
         aspectRatio = staged.aspectRatio
 
         if shouldPlay {
-            staged.player.play()
+            staged.player.playImmediately(atRate: rate)
         }
 
-        Self.tearDown(player: oldPlayer, observer: oldObserver)
+        // Pause old player immediately and release its hardware decoder on the next runloop turn
+        // so teardown never stalls a CADisplayLink frame.
+        oldPlayer?.pause()
+        if oldPlayer != nil || oldObserver != nil {
+            DispatchQueue.main.async {
+                Self.tearDown(player: oldPlayer, observer: oldObserver)
+            }
+        }
     }
 
     func setMuted(_ muted: Bool) {
@@ -180,7 +192,9 @@ final class VideoSlotController: Identifiable {
     }
 
     func play() {
-        activePlayer?.play()
+        guard let player = activePlayer else { return }
+        let targetRate = player.defaultRate > 0 ? player.defaultRate : 1.0
+        player.playImmediately(atRate: targetRate)
     }
 
     func pause() {
@@ -197,9 +211,12 @@ final class VideoSlotController: Identifiable {
         Self.tearDown(player: oldPlayer, observer: oldObserver)
     }
 
-    private static func loadAspectRatio(for asset: AVAsset) async -> CGFloat {
+    private static func loadDecodableAspectRatio(for asset: AVAsset) async -> CGFloat? {
         guard let track = try? await asset.loadTracks(withMediaType: .video).first else {
-            return 16.0 / 9.0
+            return nil
+        }
+        if let isDecodable = try? await track.load(.isDecodable), !isDecodable {
+            return nil
         }
         guard let naturalSize = try? await track.load(.naturalSize),
               let transform = try? await track.load(.preferredTransform) else {
