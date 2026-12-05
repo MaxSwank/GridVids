@@ -62,18 +62,14 @@ final class VideoSlotController: Identifiable {
     ) async -> StagedSlotPlayback? {
         do {
             let asset: AVAsset
-            let isRemoteStream: Bool
             switch item {
             case .file(let url):
                 asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: false])
-                isRemoteStream = false
             case .photoAsset(let localIdentifier):
                 asset = try await photoService.loadLocalAVAsset(for: localIdentifier)
-                isRemoteStream = false
-            case .googleDriveFile(let fileId, _):
+            case .googleDriveFile(let fileId, let name):
                 guard let driveService else { return nil }
-                asset = try await driveService.streamingAsset(forFileId: fileId)
-                isRemoteStream = true
+                asset = try await driveService.cachedLocalAsset(forFileId: fileId, name: name)
             }
 
             guard !Task.isCancelled else { return nil }
@@ -90,7 +86,7 @@ final class VideoSlotController: Identifiable {
             guard !Task.isCancelled else { return nil }
 
             let playerItem = AVPlayerItem(asset: asset)
-            playerItem.preferredForwardBufferDuration = isRemoteStream ? 3.0 : 1.0
+            playerItem.preferredForwardBufferDuration = 1.0
 
             // Disable any embedded closed captions / subtitle tracks
             if let legibleGroup = try? await asset.loadMediaSelectionGroup(for: .legible) {
@@ -100,17 +96,19 @@ final class VideoSlotController: Identifiable {
             let stagedPlayer = AVPlayer(playerItem: playerItem)
             stagedPlayer.isMuted = isMuted
             stagedPlayer.appliesMediaSelectionCriteriaAutomatically = false
-            stagedPlayer.automaticallyWaitsToMinimizeStalling = isRemoteStream
+            stagedPlayer.automaticallyWaitsToMinimizeStalling = false
             stagedPlayer.actionAtItemEnd = .none
 
-            let status = await waitUntilReady(item: playerItem, maxWaitSeconds: isRemoteStream ? 6.0 : 1.5)
+            let status = await waitUntilReady(item: playerItem, maxWaitSeconds: 4.0)
             guard !Task.isCancelled else {
                 tearDown(player: stagedPlayer, observer: nil)
                 return nil
             }
 
-            if status == .failed {
-                print("[GridVids] Item failed to load: \(item.displayName) — \(playerItem.error?.localizedDescription ?? "unknown error")")
+            if status != .readyToPlay {
+                let errMsg = playerItem.error?.localizedDescription ?? "AVPlayer timed out (status=\(status.rawValue))"
+                print("[GridVids] Item failed to ready: \(item.displayName) — \(errMsg)")
+                driveService?.recordPlaybackError("\(item.displayName): \(errMsg)")
                 tearDown(player: stagedPlayer, observer: nil)
                 return nil
             }
@@ -118,7 +116,7 @@ final class VideoSlotController: Identifiable {
             if startSeconds > 0.25 {
                 let seekTime = CMTime(seconds: startSeconds, preferredTimescale: 600)
                 let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
-                await boundedSeek(player: stagedPlayer, to: seekTime, tolerance: tolerance, maxWaitSeconds: isRemoteStream ? 2.5 : 0.8)
+                await boundedSeek(player: stagedPlayer, to: seekTime, tolerance: tolerance, maxWaitSeconds: 0.8)
             }
 
             guard !Task.isCancelled else {
@@ -143,6 +141,7 @@ final class VideoSlotController: Identifiable {
             return nil
         } catch {
             print("[GridVids] Failed to prepare \(item.displayName): \(error.localizedDescription)")
+            driveService?.recordPlaybackError("\(item.displayName): \(error.localizedDescription)")
             return nil
         }
     }

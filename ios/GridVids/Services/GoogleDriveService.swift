@@ -44,8 +44,22 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
     private static let expiryAccount = "token_expiry"
 
     private static let playableExtensions: Set<String> = ["mp4", "mov", "m4v"]
+    private static let maxCacheBytes: Int64 = 300 * 1024 * 1024 // 300 MB rolling cache
 
     private var activeAuthSession: ASWebAuthenticationSession?
+    private var activeRefreshTask: Task<String, Error>?
+    private var inFlightDownloads: [String: Task<URL, Error>] = [:]
+    private(set) var lastErrorDetail: String?
+
+    func recordPlaybackError(_ message: String) {
+        lastErrorDetail = message
+    }
+
+    private lazy var cacheDirectory: URL = {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("GridVidsDriveCache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
 
     var clientID: String {
         let raw = (Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String ?? "")
@@ -153,6 +167,14 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
         deleteKeychain(account: Self.accessTokenAccount)
         deleteKeychain(account: Self.refreshTokenAccount)
         deleteKeychain(account: Self.expiryAccount)
+        clearCache()
+    }
+
+    func clearCache() {
+        inFlightDownloads.values.forEach { $0.cancel() }
+        inFlightDownloads.removeAll()
+        try? FileManager.default.removeItem(at: cacheDirectory)
+        try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
     }
 
     private func exchangeCodeForTokens(code: String, codeVerifier: String, redirectURI: String) async throws {
@@ -179,14 +201,20 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
         return token
     }
 
+    private static let formURLEncodedAllowed: CharacterSet = {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return allowed
+    }()
+
     private func requestTokens(bodyParams: [String: String]) async throws {
         var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = bodyParams
             .map { key, val in
-                let k = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-                let v = val.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? val
+                let k = key.addingPercentEncoding(withAllowedCharacters: Self.formURLEncodedAllowed) ?? key
+                let v = val.addingPercentEncoding(withAllowedCharacters: Self.formURLEncodedAllowed) ?? val
                 return "\(k)=\(v)"
             }
             .joined(separator: "&")
@@ -211,23 +239,33 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
         saveKeychain(account: Self.expiryAccount, value: String(expiryTimestamp))
     }
 
-    func validAccessToken() async throws -> String {
+    func validAccessToken(forceRefresh: Bool = false) async throws -> String {
         guard isConfigured else {
             throw GoogleDriveError.missingClientID
         }
 
-        if let token = loadKeychain(account: Self.accessTokenAccount),
+        if !forceRefresh,
+           let token = loadKeychain(account: Self.accessTokenAccount),
            let expiryStr = loadKeychain(account: Self.expiryAccount),
            let expiry = TimeInterval(expiryStr),
            Date().timeIntervalSince1970 < expiry {
             return token
         }
 
-        if let refreshToken = loadKeychain(account: Self.refreshTokenAccount) {
-            return try await refreshAccessToken(refreshToken: refreshToken)
+        if let existing = activeRefreshTask {
+            return try await existing.value
         }
 
-        throw GoogleDriveError.notSignedIn
+        guard let refreshToken = loadKeychain(account: Self.refreshTokenAccount) else {
+            throw GoogleDriveError.notSignedIn
+        }
+
+        let task = Task<String, Error> {
+            try await self.refreshAccessToken(refreshToken: refreshToken)
+        }
+        activeRefreshTask = task
+        defer { activeRefreshTask = nil }
+        return try await task.value
     }
 
     // MARK: - Drive API Queries
@@ -322,15 +360,116 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
         return results
     }
 
-    func streamingAsset(forFileId fileId: String) async throws -> AVURLAsset {
-        let token = try await validAccessToken()
-        let url = URL(string: "https://www.googleapis.com/drive/v3/files/\(fileId)?alt=media")!
-        return AVURLAsset(url: url, options: [
-            AVURLAssetPreferPreciseDurationAndTimingKey: false,
-            "AVURLAssetHTTPHeaderFieldsKey": [
-                "Authorization": "Bearer \(token)"
-            ]
+    func cachedLocalAsset(forFileId fileId: String, name: String) async throws -> AVURLAsset {
+        let localURL = try await downloadToCacheIfNeeded(fileId: fileId, name: name)
+        return AVURLAsset(url: localURL, options: [
+            AVURLAssetPreferPreciseDurationAndTimingKey: false
         ])
+    }
+
+    private func downloadToCacheIfNeeded(fileId: String, name: String) async throws -> URL {
+        let rawExt = (name as NSString).pathExtension.lowercased()
+        let ext = Self.playableExtensions.contains(rawExt) ? rawExt : "mp4"
+        let safeID = fileId.replacingOccurrences(of: "/", with: "_")
+        let destinationURL = cacheDirectory.appendingPathComponent("\(safeID).\(ext)")
+
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: destinationURL.path),
+           let fileSize = attrs[.size] as? Int64, fileSize > 0 {
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: destinationURL.path)
+            return destinationURL
+        }
+
+        if let existing = inFlightDownloads[fileId] {
+            return try await existing.value
+        }
+
+        let task = Task<URL, Error> {
+            try await self.fetchFileToCache(fileId: fileId, destinationURL: destinationURL)
+        }
+        inFlightDownloads[fileId] = task
+        defer { inFlightDownloads[fileId] = nil }
+        return try await task.value
+    }
+
+    private func fetchFileToCache(fileId: String, destinationURL: URL) async throws -> URL {
+        let url = URL(string: "https://www.googleapis.com/drive/v3/files/\(fileId)?alt=media&supportsAllDrives=true&acknowledgeAbuse=true")!
+
+        for attempt in 0..<2 {
+            let token = try await validAccessToken(forceRefresh: attempt > 0)
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.timeoutInterval = 120
+
+            let (tempURL, response) = try await URLSession.shared.download(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                try? FileManager.default.removeItem(at: tempURL)
+                let msg = "Invalid response while downloading video."
+                lastErrorDetail = msg
+                throw GoogleDriveError.apiError(msg)
+            }
+
+            if http.statusCode == 401 && attempt == 0 {
+                try? FileManager.default.removeItem(at: tempURL)
+                continue
+            }
+
+            guard (200..<300).contains(http.statusCode) else {
+                let body = (try? Data(contentsOf: tempURL)).flatMap { String(data: $0.prefix(300), encoding: .utf8) } ?? ""
+                try? FileManager.default.removeItem(at: tempURL)
+                let msg = "HTTP \(http.statusCode)\(body.isEmpty ? "" : ": \(body)")"
+                lastErrorDetail = msg
+                throw GoogleDriveError.apiError(msg)
+            }
+
+            try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                try? FileManager.default.removeItem(at: destinationURL)
+            }
+            try FileManager.default.moveItem(at: tempURL, to: destinationURL)
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: destinationURL.path)
+            pruneCacheIfNeeded(keeping: destinationURL)
+            lastErrorDetail = nil
+            return destinationURL
+        }
+
+        let msg = "Unauthorized (HTTP 401) downloading video from Google Drive."
+        lastErrorDetail = msg
+        throw GoogleDriveError.apiError(msg)
+    }
+
+    private func pruneCacheIfNeeded(keeping protectedURL: URL) {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: cacheDirectory,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        struct CachedEntry {
+            let url: URL
+            let size: Int64
+            let modDate: Date
+        }
+
+        var entries: [CachedEntry] = []
+        var totalBytes: Int64 = 0
+        for url in urls {
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let size = Int64(values?.fileSize ?? 0)
+            let modDate = values?.contentModificationDate ?? .distantPast
+            entries.append(CachedEntry(url: url, size: size, modDate: modDate))
+            totalBytes += size
+        }
+
+        guard totalBytes > Self.maxCacheBytes else { return }
+
+        // Evict oldest files first until under 80% of the cap
+        let targetBytes = Int64(Double(Self.maxCacheBytes) * 0.8)
+        for entry in entries.sorted(by: { $0.modDate < $1.modDate }) {
+            guard totalBytes > targetBytes else { break }
+            if entry.url == protectedURL { continue }
+            try? FileManager.default.removeItem(at: entry.url)
+            totalBytes -= entry.size
+        }
     }
 
     private static func isPlayableVideo(name: String, mimeType: String?) -> Bool {

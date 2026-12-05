@@ -92,12 +92,12 @@ struct ContentView: View {
                 .padding(24)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
                 .environment(\.colorScheme, .dark)
-            } else if engine.videoCount == 0 {
+            } else if engine.videoCount == 0 || (!engine.hasActivePlayback && !engine.isPlaying) {
                 emptyStateView
             }
 
             // Auto-hiding floating controls
-            if showControls && engine.videoCount > 0 {
+            if showControls && engine.videoCount > 0 && engine.hasActivePlayback {
                 ControlOverlayView(
                     engine: engine,
                     onPickFolder: { showFolderImporter = true },
@@ -229,6 +229,17 @@ struct ContentView: View {
             }
 
             VStack(spacing: 12) {
+                if engine.videoCount > 0 && !engine.hasActivePlayback {
+                    Button {
+                        engine.startGridPlayback()
+                    } label: {
+                        Label("Retry Playback", systemImage: "arrow.clockwise")
+                            .frame(maxWidth: 260)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
+
                 Button {
                     showFolderImporter = true
                 } label: {

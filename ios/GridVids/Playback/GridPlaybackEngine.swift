@@ -48,6 +48,10 @@ final class GridPlaybackEngine {
         isSloMoEnabled ? 0.7 : 1.0
     }
 
+    var hasActivePlayback: Bool {
+        slots.contains { $0.activePlayer != nil }
+    }
+
     var visibleStripCount: Int {
         scrollDirection.isHorizontal ? gridLayout.columns : gridLayout.rows
     }
@@ -94,13 +98,13 @@ final class GridPlaybackEngine {
         settings: SettingsStore = SettingsStore(),
         folderScanner: FileFolderScanner = FileFolderScanner(),
         photoService: PhotoLibraryService = PhotoLibraryService(),
-        driveService: GoogleDriveService = GoogleDriveService(),
+        driveService: GoogleDriveService? = nil,
         library: VideoLibrary = VideoLibrary()
     ) {
         self.settings = settings
         self.folderScanner = folderScanner
         self.photoService = photoService
-        self.driveService = driveService
+        self.driveService = driveService ?? GoogleDriveService()
         self.library = library
         let initialLayout = settings.gridLayout
         self.gridLayout = initialLayout
@@ -335,6 +339,7 @@ final class GridPlaybackEngine {
 
         let muted = isMuted
         let service = photoService
+        let drive = driveService
 
         // Prepare all slots in parallel (strictly local-only; skip any cloud-only or unreadable items),
         // then start all slots simultaneously
@@ -362,7 +367,7 @@ final class GridPlaybackEngine {
                                 instanceIndex: candidate.idx,
                                 isMuted: muted,
                                 photoService: service,
-                                driveService: driveService
+                                driveService: drive
                             ) {
                                 return (slotIndex, staged, skipped)
                             }
@@ -392,7 +397,7 @@ final class GridPlaybackEngine {
                 return
             }
 
-            for badID in failedIDs {
+            for badID in failedIDs where !badID.hasPrefix("gdrive:") {
                 self.library.removeItem(id: badID)
             }
             self.videoCount = self.library.count
@@ -404,7 +409,12 @@ final class GridPlaybackEngine {
             if prepared.isEmpty {
                 self.isPlaying = false
                 self.updateIdleTimer()
-                self.statusMessage = "No locally stored videos found in “\(self.currentSourceName ?? "this source")”. Videos stored only in iCloud are skipped."
+                if case .googleDriveFolder = self.settings.lastSource {
+                    let detail = self.driveService.lastErrorDetail.map { "\n\($0)" } ?? ""
+                    self.statusMessage = "Could not load videos from “\(self.currentSourceName ?? "Google Drive")”.\(detail)"
+                } else {
+                    self.statusMessage = "No locally stored videos found in “\(self.currentSourceName ?? "this source")”. Videos stored only in iCloud are skipped."
+                }
                 return
             }
 
@@ -520,6 +530,7 @@ final class GridPlaybackEngine {
         let generation = playbackGeneration
         let muted = isMuted
         let service = photoService
+        let drive = driveService
 
         manualSwapTasks[index] = Task { [weak self] in
             var stagedResult: StagedSlotPlayback?
@@ -532,7 +543,7 @@ final class GridPlaybackEngine {
                     instanceIndex: 0,
                     isMuted: muted,
                     photoService: service,
-                    driveService: driveService
+                    driveService: drive
                 ) {
                     stagedResult = staged
                     break
@@ -545,7 +556,7 @@ final class GridPlaybackEngine {
                 return
             }
 
-            for badID in skippedIDs {
+            for badID in skippedIDs where !badID.hasPrefix("gdrive:") {
                 self.library.removeItem(id: badID)
             }
             self.videoCount = self.library.count
@@ -834,6 +845,7 @@ final class GridPlaybackEngine {
         let generation = playbackGeneration
         let muted = isMuted
         let service = photoService
+        let drive = driveService
 
         scrollRowRecycleTasks[rowIndex] = Task { [weak self] in
             var prepared: [Int: StagedSlotPlayback] = [:]
@@ -860,7 +872,7 @@ final class GridPlaybackEngine {
                                 instanceIndex: 0,
                                 isMuted: muted,
                                 photoService: service,
-                                driveService: driveService
+                                driveService: drive
                             ) {
                                 return (slotIndex, staged, skipped)
                             }
@@ -885,7 +897,7 @@ final class GridPlaybackEngine {
                 return
             }
 
-            for badID in skippedIDs {
+            for badID in skippedIDs where !badID.hasPrefix("gdrive:") {
                 self.library.removeItem(id: badID)
             }
             self.videoCount = self.library.count
@@ -937,6 +949,7 @@ final class GridPlaybackEngine {
         let generation = playbackGeneration
         let muted = isMuted
         let service = photoService
+        let drive = driveService
 
         preloadTask = Task { [weak self] in
             var stagedResult: StagedSlotPlayback?
@@ -949,7 +962,7 @@ final class GridPlaybackEngine {
                     instanceIndex: 0,
                     isMuted: muted,
                     photoService: service,
-                    driveService: driveService
+                    driveService: drive
                 ) {
                     stagedResult = staged
                     break
@@ -960,7 +973,7 @@ final class GridPlaybackEngine {
                 stagedResult?.discard()
                 return nil
             }
-            for badID in skippedIDs {
+            for badID in skippedIDs where !badID.hasPrefix("gdrive:") {
                 self.library.removeItem(id: badID)
             }
             self.videoCount = self.library.count

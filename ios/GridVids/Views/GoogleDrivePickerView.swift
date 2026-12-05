@@ -32,13 +32,23 @@ struct GoogleDrivePickerView: View {
                     } description: {
                         Text("Sign in with your Google account to browse folders and stream .mp4/.mov/.m4v videos.")
                     } actions: {
-                        Button {
-                            Task { await performSignIn() }
-                        } label: {
-                            Text("Sign in with Google")
+                        VStack(spacing: 12) {
+                            Button {
+                                Task { await performSignIn() }
+                            } label: {
+                                Text("Sign in with Google")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(isLoading)
+
+                            if let errorMessage {
+                                Text(errorMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal)
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(isLoading)
                     }
                 } else if isLoading {
                     ProgressView("Loading folders…")
