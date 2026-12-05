@@ -22,6 +22,8 @@
 		A10000130000000000000001 /* ControlOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000130000000000000001 /* ControlOverlayView.swift */; };
 		A10000140000000000000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000140000000000000001 /* ContentView.swift */; };
 		A10000150000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000150000000000000001 /* Assets.xcassets */; };
+		A10000160000000000000001 /* GoogleDriveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000160000000000000001 /* GoogleDriveService.swift */; };
+		A10000170000000000000001 /* GoogleDrivePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000170000000000000001 /* GoogleDrivePickerView.swift */; };
 		A20000010000000000000001 /* GridVidsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000010000000000000001 /* GridVidsTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -54,6 +56,8 @@
 		B10000130000000000000001 /* ControlOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlOverlayView.swift; sourceTree = "<group>"; };
 		B10000140000000000000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		B10000150000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000160000000000000001 /* GoogleDriveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDriveService.swift; sourceTree = "<group>"; };
+		B10000170000000000000001 /* GoogleDrivePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDrivePickerView.swift; sourceTree = "<group>"; };
 		B20000010000000000000001 /* GridVidsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridVidsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -123,6 +127,7 @@
 				B10000050000000000000001 /* FileFolderScanner.swift */,
 				B10000060000000000000001 /* PhotoLibraryService.swift */,
 				B10000070000000000000001 /* VideoLibrary.swift */,
+				B10000160000000000000001 /* GoogleDriveService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -144,6 +149,7 @@
 				B10000120000000000000001 /* PhotoAlbumPickerView.swift */,
 				B10000130000000000000001 /* ControlOverlayView.swift */,
 				B10000140000000000000001 /* ContentView.swift */,
+				B10000170000000000000001 /* GoogleDrivePickerView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -269,6 +275,8 @@
 				A10000120000000000000001 /* PhotoAlbumPickerView.swift in Sources */,
 				A10000130000000000000001 /* ControlOverlayView.swift in Sources */,
 				A10000140000000000000001 /* ContentView.swift in Sources */,
+				A10000160000000000000001 /* GoogleDriveService.swift in Sources */,
+				A10000170000000000000001 /* GoogleDrivePickerView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var showControls = true
     @State private var showFolderImporter = false
     @State private var showPhotoAlbumPicker = false
+    @State private var showGoogleDrivePicker = false
     @State private var autoHideTask: Task<Void, Never>?
 
     private let autoHideDelaySeconds: Double = 4.0
@@ -101,6 +102,7 @@ struct ContentView: View {
                     engine: engine,
                     onPickFolder: { showFolderImporter = true },
                     onPickPhotoAlbum: { showPhotoAlbumPicker = true },
+                    onPickGoogleDrive: { showGoogleDrivePicker = true },
                     onUserInteraction: { scheduleAutoHide() }
                 )
                 .transition(.opacity)
@@ -129,6 +131,14 @@ struct ContentView: View {
             PhotoAlbumPickerView(photoService: engine.photoService) { album in
                 Task {
                     await engine.selectPhotoAlbum(id: album.id, name: album.title)
+                    scheduleAutoHide()
+                }
+            }
+        }
+        .sheet(isPresented: $showGoogleDrivePicker) {
+            GoogleDrivePickerView(driveService: engine.driveService) { folder in
+                Task {
+                    await engine.selectGoogleDriveFolder(id: folder.id, name: folder.name)
                     scheduleAutoHide()
                 }
             }
@@ -232,6 +242,16 @@ struct ContentView: View {
                     showPhotoAlbumPicker = true
                 } label: {
                     Label("Select Photos Album", systemImage: "photo.on.rectangle.angled")
+                        .frame(maxWidth: 260)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .controlSize(.large)
+
+                Button {
+                    showGoogleDrivePicker = true
+                } label: {
+                    Label("Select Google Drive Folder", systemImage: "icloud.and.arrow.down")
                         .frame(maxWidth: 260)
                 }
                 .buttonStyle(.bordered)

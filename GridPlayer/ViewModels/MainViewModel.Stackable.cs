@@ -11,6 +11,7 @@ namespace GridVids.ViewModels
         private Avalonia.Threading.DispatcherTimer? _stackTimer;
         private int _stackQuadrantStep = 0; // 0 = reveal Quad 1, 1 = reveal Quad 2, 2 = reveal Quad 3, 3 = reveal Quad 4
         private bool _isStackRunning = false;
+        private int _stackGeneration = 0;
 
         private void InitializeStackTimer()
         {
@@ -43,12 +44,24 @@ namespace GridVids.ViewModels
 
         private void ClearStackSlots()
         {
-            _isStackRunning = false;
+            _stackGeneration++;
             if (StackSlots.Count > 0)
             {
                 var slotsToStop = StackSlots.ToList();
                 StackSlots.Clear();
                 _playbackService.Stop(slotsToStop);
+            }
+        }
+
+        private void BringVisibleStackSlotsToTop()
+        {
+            if (!IsStackableEnabled || StackSlots.Count == 0) return;
+            foreach (var s in StackSlots.ToList())
+            {
+                if (s.IsCollageVisible && s.WindowHandle != IntPtr.Zero)
+                {
+                    GridVids.Interop.Win32Interop.BringToTop(s.WindowHandle);
+                }
             }
         }
 
@@ -77,6 +90,9 @@ namespace GridVids.ViewModels
             {
                 return;
             }
+
+            // Do not spawn new stack overlays while a Scrolling Wall + Auto-Swap layout transition is pre-rendering
+            if (_isSwappingScrollGrid) return;
 
             if (_isStackRunning) return;
             _isStackRunning = true;
@@ -154,30 +170,57 @@ namespace GridVids.ViewModels
 
         private async Task LoadAndDisplayQuadrantSlotsAsync(int quadIndex, double qOffsetX, double qOffsetY, double quadW, double quadH, int curRows, int curCols, double cellW, double cellH)
         {
+            int gen = _stackGeneration;
             var newSlots = new List<VideoSlotViewModel>();
 
-                if (IsScrollEnabled && ScrollSlots.Count > 0)
-                {
-                        // Anchor stacked quadrants directly to the currently visible scrolling background cells
-                        // so they align with and scroll in lockstep with each background video.
-                        double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;
-                    var visibleScrollSlots = ScrollSlots
-                        .Where(s => (s.CollageY + s.CollageHeight) > 0 && s.CollageY < effectiveH)
-                        .ToList();
+            if (IsScrollEnabled && ScrollSlots.Count > 0)
+            {
+                // Anchor stacked quadrants directly to the currently VISIBLE scrolling background cells
+                // (excluding any off-screen pre-rendering swap slots) so they align with and scroll in lockstep.
+                double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;
+                var visibleScrollSlots = ScrollSlots
+                    .Where(s => s.IsCollageVisible && (s.CollageY + s.CollageHeight) > 0 && s.CollageY < effectiveH)
+                    .ToList();
 
-                    foreach (var bgSlot in visibleScrollSlots)
+                if (visibleScrollSlots.Count == 0) return;
+
+                foreach (var bgSlot in visibleScrollSlots)
+                {
+                    double bgQuadW = bgSlot.CollageWidth / 2.0;
+                    double bgQuadH = bgSlot.CollageHeight / 2.0;
+                    double offsetX = (quadIndex == 1 || quadIndex == 2) ? bgQuadW : 0;
+                    double offsetY = (quadIndex == 2 || quadIndex == 3) ? bgQuadH : 0;
+
+                    var s = new VideoSlotViewModel
                     {
-                        double bgQuadW = bgSlot.CollageWidth / 2.0;
-                        double bgQuadH = bgSlot.CollageHeight / 2.0;
-                        double offsetX = (quadIndex == 1 || quadIndex == 2) ? bgQuadW : 0;
-                        double offsetY = (quadIndex == 2 || quadIndex == 3) ? bgQuadH : 0;
+                        CollageX = Math.Round(bgSlot.CollageX + offsetX),
+                        CollageY = bgSlot.CollageY + offsetY,
+                        CollageWidth = Math.Round(bgQuadW),
+                        CollageHeight = Math.Round(bgQuadH),
+                        IsCollageVisible = false, // Start hidden off-screen while buffering
+                        Opacity = 1.0,
+                        Index = StackSlots.Count + newSlots.Count
+                    };
+                    newSlots.Add(s);
+                }
+            }
+            else
+            {
+                for (int r = 0; r < curRows; r++)
+                {
+                    for (int c = 0; c < curCols; c++)
+                    {
+                        double posX = Math.Round((c * cellW) + qOffsetX);
+                        double posY = Math.Round((r * cellH) + qOffsetY);
+                        double width = Math.Round(quadW);
+                        double height = Math.Round(quadH);
 
                         var s = new VideoSlotViewModel
                         {
-                            CollageX = Math.Round(bgSlot.CollageX + offsetX),
-                            CollageY = bgSlot.CollageY + offsetY,
-                            CollageWidth = Math.Round(bgQuadW),
-                            CollageHeight = Math.Round(bgQuadH),
+                            CollageX = posX,
+                            CollageY = posY,
+                            CollageWidth = width,
+                            CollageHeight = height,
                             IsCollageVisible = false, // Start hidden off-screen while buffering
                             Opacity = 1.0,
                             Index = StackSlots.Count + newSlots.Count
@@ -185,31 +228,7 @@ namespace GridVids.ViewModels
                         newSlots.Add(s);
                     }
                 }
-                else
-                {
-                    for (int r = 0; r < curRows; r++)
-                    {
-                        for (int c = 0; c < curCols; c++)
-                        {
-                            double posX = Math.Round((c * cellW) + qOffsetX);
-                            double posY = Math.Round((r * cellH) + qOffsetY);
-                            double width = Math.Round(quadW);
-                            double height = Math.Round(quadH);
-
-                            var s = new VideoSlotViewModel
-                            {
-                                CollageX = posX,
-                                CollageY = posY,
-                                CollageWidth = width,
-                                CollageHeight = height,
-                                IsCollageVisible = false, // Start hidden off-screen while buffering
-                                Opacity = 1.0,
-                                Index = StackSlots.Count + newSlots.Count
-                            };
-                            newSlots.Add(s);
-                        }
-                    }
-                }
+            }
 
             foreach (var s in newSlots)
             {
@@ -220,17 +239,28 @@ namespace GridVids.ViewModels
             var sw = Stopwatch.StartNew();
             while (sw.ElapsedMilliseconds < 2500 && newSlots.Any(s => s.WindowHandle == IntPtr.Zero))
             {
+                if (!IsStackableEnabled || gen != _stackGeneration)
+                {
+                    _playbackService.Stop(newSlots);
+                    return;
+                }
                 await Task.Delay(50);
             }
 
-            var validSlots = newSlots.Where(s => s.WindowHandle != IntPtr.Zero).ToList();
+            if (!IsStackableEnabled || gen != _stackGeneration)
+            {
+                _playbackService.Stop(newSlots);
+                return;
+            }
+
+            var validSlots = newSlots.Where(s => s.WindowHandle != IntPtr.Zero && StackSlots.Contains(s)).ToList();
             var invalidSlots = newSlots.Where(s => s.WindowHandle == IntPtr.Zero).ToList();
             foreach (var inv in invalidSlots)
             {
                 StackSlots.Remove(inv);
             }
 
-            if (validSlots.Count > 0 && IsStackableEnabled)
+            if (validSlots.Count > 0 && IsStackableEnabled && gen == _stackGeneration)
             {
                 var excluded = VideoSlots.Concat(ScrollSlots).Concat(StackSlots)
                     .Select(s => s.CurrentVideoPath)
@@ -249,11 +279,16 @@ namespace GridVids.ViewModels
                     vids = await _videoLibraryService.GetRandomVideosAsync(validSlots.Count, excluded, isSingleVidMode: false);
                     if (vids.Count < validSlots.Count)
                     {
-                        // If library has fewer videos than needed after excluding active ones, fetch unconstrained random
                         int remaining = validSlots.Count - vids.Count;
                         var fallback = await _videoLibraryService.GetRandomVideosAsync(remaining, null, isSingleVidMode: false);
                         vids.AddRange(fallback);
                     }
+                }
+
+                if (!IsStackableEnabled || gen != _stackGeneration)
+                {
+                    _playbackService.Stop(validSlots);
+                    return;
                 }
 
                 if (vids.Count > 0)
@@ -262,17 +297,25 @@ namespace GridVids.ViewModels
                     {
                         validSlots[i].CurrentVideoPath = vids[i];
                     }
-                    await _playbackService.PlayAsync(validSlots, vids);
+                    await _playbackService.PlayAsync(validSlots, vids, isLowRes: true);
 
                     // Buffer Delay: Wait for MPV to initialize, decode, and render frames before displaying
                     await Task.Delay(1000);
 
-                    if (!IsStackableEnabled) return;
+                    if (!IsStackableEnabled || gen != _stackGeneration)
+                    {
+                        _playbackService.Stop(validSlots);
+                        return;
+                    }
 
-                    // Reveal all quadrant slots on screen simultaneously, already playing
+                    // Reveal all surviving quadrant slots on screen simultaneously and ensure they sit above background HWNDs
                     foreach (var s in validSlots)
                     {
-                        s.IsCollageVisible = true;
+                        if (StackSlots.Contains(s))
+                        {
+                            s.IsCollageVisible = true;
+                            GridVids.Interop.Win32Interop.BringToTop(s.WindowHandle);
+                        }
                     }
                 }
                 else
@@ -285,7 +328,6 @@ namespace GridVids.ViewModels
             }
             else if (validSlots.Count == 0)
             {
-                // No slots obtained window handles; remove all newSlots
                 foreach (var s in newSlots)
                 {
                     StackSlots.Remove(s);

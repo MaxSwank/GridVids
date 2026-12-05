@@ -4,6 +4,7 @@ struct ControlOverlayView: View {
     let engine: GridPlaybackEngine
     let onPickFolder: () -> Void
     let onPickPhotoAlbum: () -> Void
+    let onPickGoogleDrive: () -> Void
     let onUserInteraction: () -> Void
 
     var body: some View {
@@ -23,6 +24,13 @@ struct ControlOverlayView: View {
                         onPickPhotoAlbum()
                     } label: {
                         Label("Photos Album…", systemImage: "photo.on.rectangle")
+                    }
+
+                    Button {
+                        onUserInteraction()
+                        onPickGoogleDrive()
+                    } label: {
+                        Label("Google Drive Folder…", systemImage: "icloud.and.arrow.down")
                     }
                 } label: {
                     HStack(spacing: 6) {

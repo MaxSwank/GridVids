@@ -12,6 +12,7 @@ namespace GridVids.ViewModels
         private Avalonia.Threading.DispatcherTimer? _scrollTimer;
         private DateTime _lastScrollTick;
         private bool _isSpawningScrollRow = false;
+        private bool _isSwappingScrollGrid = false;
         private int _scrollVideoBatchIndex = 0;
         public ObservableCollection<string> ScrollDirectionOptions { get; } = new() { "Up", "Down" };
 
@@ -147,6 +148,139 @@ namespace GridVids.ViewModels
             _ = StartScrollAsync(initialVideos);
         }
 
+        private async Task SwapScrollGridSeamlesslyAsync(List<string>? initialVideos = null)
+        {
+            if (_isSwappingScrollGrid) return;
+
+            if (ScrollSlots.Count == 0)
+            {
+                await StartScrollAsync(initialVideos);
+                return;
+            }
+
+            _isSwappingScrollGrid = true;
+            var oldSlots = ScrollSlots.ToList();
+            var newSlots = new List<VideoSlotViewModel>();
+
+            try
+            {
+                int curRows = Rows > 0 ? Rows : 2;
+                int curCols = Columns > 0 ? Columns : 4;
+
+                double effectiveW = ContainerWidth > 100 ? ContainerWidth : 1500;
+                double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;
+
+                double cellW = effectiveW / (double)curCols;
+                double cellH = effectiveH / (double)curRows;
+
+                var sourceVideos = (initialVideos != null && initialVideos.Count > 0)
+                    ? initialVideos
+                    : (_currentVideoBatch.Count > 0 ? _currentVideoBatch : GetCurrentActiveVideoBatch());
+
+                int totalInitialSlots = (curRows + 1) * curCols;
+                if (sourceVideos == null || sourceVideos.Count == 0)
+                {
+                    sourceVideos = await _videoLibraryService.GetRandomVideosAsync(totalInitialSlots, null, IsSingleVidEnabled);
+                }
+                else if (!IsSingleVidEnabled && sourceVideos.Distinct().Count() < totalInitialSlots)
+                {
+                    var distinctSource = sourceVideos.Distinct().ToList();
+                    var excluded = new HashSet<string>(distinctSource);
+                    var additional = await _videoLibraryService.GetRandomVideosAsync(totalInitialSlots - distinctSource.Count, excluded, isSingleVidMode: false);
+                    distinctSource.AddRange(additional);
+                    if (distinctSource.Count < totalInitialSlots)
+                    {
+                        var unconstrained = await _videoLibraryService.GetRandomVideosAsync(totalInitialSlots - distinctSource.Count, null, isSingleVidMode: false);
+                        distinctSource.AddRange(unconstrained);
+                    }
+                    sourceVideos = distinctSource;
+                }
+
+                if (sourceVideos != null && sourceVideos.Count > 0)
+                {
+                    _currentVideoBatch = sourceVideos.ToList();
+                }
+
+                _scrollVideoBatchIndex = 0;
+                Func<List<string>?> getNextRowVideos = () =>
+                {
+                    if (sourceVideos == null || sourceVideos.Count == 0) return null;
+                    var rowList = new List<string>();
+                    for (int c = 0; c < curCols; c++)
+                    {
+                        rowList.Add(sourceVideos[_scrollVideoBatchIndex % sourceVideos.Count]);
+                        _scrollVideoBatchIndex++;
+                    }
+                    return rowList;
+                };
+
+                // Pre-render all new rows off-screen (IsCollageVisible = false) concurrently
+                // while the old scrolling wall keeps playing smoothly underneath.
+                var spawnTasks = new List<Task<List<VideoSlotViewModel>>>();
+                for (int r = 0; r < curRows; r++)
+                {
+                    var rowVideos = getNextRowVideos();
+                    spawnTasks.Add(SpawnScrollRowAsync(r * cellH, cellW, cellH, curCols, rowVideos, startVisible: false));
+                }
+
+                double preloadY = SelectedScrollDirection == "Down" ? -cellH : curRows * cellH;
+                spawnTasks.Add(SpawnScrollRowAsync(preloadY, cellW, cellH, curCols, getNextRowVideos(), startVisible: false));
+
+                var spawnedRows = await Task.WhenAll(spawnTasks);
+                foreach (var row in spawnedRows)
+                {
+                    newSlots.AddRange(row);
+                }
+
+                // Buffer delay so mpv decodes and presents initial frames into every off-screen HWND
+                await Task.Delay(800);
+
+                if (!IsScrollEnabled || !IsVideoPlaying)
+                {
+                    foreach (var s in newSlots) ScrollSlots.Remove(s);
+                    _playbackService.Stop(newSlots);
+                    return;
+                }
+
+                // Atomic cutover: reveal all pre-rendered new slots on screen simultaneously
+                foreach (var s in newSlots)
+                {
+                    s.IsCollageVisible = true;
+                }
+
+                // If Stackable is active, reset overlays right at cutover so they re-align to the new grid
+                if (IsStackableEnabled)
+                {
+                    _stackQuadrantStep = 0;
+                    ClearStackSlots();
+                }
+
+                // Brief paint overlap before removing old scrolling slots
+                await Task.Delay(100);
+
+                foreach (var old in oldSlots)
+                {
+                    ScrollSlots.Remove(old);
+                }
+                _playbackService.Stop(oldSlots);
+
+                _lastScrollTick = DateTime.Now;
+                if (_scrollTimer != null && !_scrollTimer.IsEnabled)
+                {
+                    _scrollTimer.Start();
+                }
+
+                if (IsBoomerangEnabled)
+                {
+                    StartBoomerang();
+                }
+            }
+            finally
+            {
+                _isSwappingScrollGrid = false;
+            }
+        }
+
         private void StopScroll()
         {
             _scrollTimer?.Stop();
@@ -198,8 +332,8 @@ namespace GridVids.ViewModels
 
         public void AdvanceScrollPositions(double dy, double effectiveH, bool isDown)
         {
-            // 1. Move all scroll slots
-            var slotsCopy = ScrollSlots.ToList();
+            // 1. Move visible scroll slots (leave off-screen pre-rendering swap slots parked until cutover)
+            var slotsCopy = ScrollSlots.Where(s => s.IsCollageVisible).ToList();
             foreach (var slot in slotsCopy)
             {
                 slot.CollageY += dy;
@@ -215,10 +349,10 @@ namespace GridVids.ViewModels
                 }
             }
 
-            // 2. Off-screen cleanup for ScrollSlots
+            // 2. Off-screen cleanup for visible ScrollSlots
             List<VideoSlotViewModel> offScreen = isDown
-                ? ScrollSlots.Where(s => s.CollageY >= effectiveH).ToList()
-                : ScrollSlots.Where(s => (s.CollageY + s.CollageHeight) <= 0).ToList();
+                ? ScrollSlots.Where(s => s.IsCollageVisible && s.CollageY >= effectiveH).ToList()
+                : ScrollSlots.Where(s => s.IsCollageVisible && (s.CollageY + s.CollageHeight) <= 0).ToList();
 
             if (offScreen.Count > 0)
             {
@@ -247,9 +381,9 @@ namespace GridVids.ViewModels
             }
         }
 
-        private async Task SpawnScrollRowAsync(double startY, double cellW, double cellH, int cols, List<string>? rowVideos = null)
+        private async Task<List<VideoSlotViewModel>> SpawnScrollRowAsync(double startY, double cellW, double cellH, int cols, List<string>? rowVideos = null, bool startVisible = true)
         {
-            if (string.IsNullOrWhiteSpace(VideoPath)) return;
+            if (string.IsNullOrWhiteSpace(VideoPath)) return new List<VideoSlotViewModel>();
 
             // Pre-resolve videos for these slots so CurrentVideoPath is never empty
             List<string> videos;
@@ -314,7 +448,7 @@ namespace GridVids.ViewModels
                     CollageHeight = cellH,
                     Opacity = 1.0,
                     CurrentVideoPath = videoPath,
-                    IsCollageVisible = true,
+                    IsCollageVisible = startVisible,
                     Index = ScrollSlots.Count + newSlots.Count
                 };
                 newSlots.Add(slot);
@@ -339,6 +473,14 @@ namespace GridVids.ViewModels
                     await _playbackService.PlayAsync(validSlots, playVideos);
                 }
             });
+
+            // Keep any visible Stackable overlays on top of newly created ScrollSlot child HWNDs
+            if (IsStackableEnabled && StackSlots.Count > 0)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(BringVisibleStackSlotsToTop);
+            }
+
+            return newSlots;
         }
 
         private void ScrollTimer_Tick(object? sender, EventArgs e)
@@ -367,11 +509,14 @@ namespace GridVids.ViewModels
             AdvanceScrollPositions(dy, effectiveH, isDown);
 
             // 3. Preload next row
-            if (!_isSpawningScrollRow && ScrollSlots.Count > 0)
+            if (!_isSpawningScrollRow && !_isSwappingScrollGrid && ScrollSlots.Count > 0)
             {
+                var visibleScrollSlots = ScrollSlots.Where(s => s.IsCollageVisible).ToList();
+                if (visibleScrollSlots.Count == 0) return;
+
                 if (isDown)
                 {
-                    double minY = ScrollSlots.Min(s => s.CollageY);
+                    double minY = visibleScrollSlots.Min(s => s.CollageY);
                     if (minY >= -cellH * 0.5)
                     {
                         _isSpawningScrollRow = true;
@@ -385,7 +530,7 @@ namespace GridVids.ViewModels
                 }
                 else
                 {
-                    double maxY = ScrollSlots.Max(s => s.CollageY);
+                    double maxY = visibleScrollSlots.Max(s => s.CollageY);
                     if (maxY + cellH <= effectiveH + (cellH * 0.5))
                     {
                         _isSpawningScrollRow = true;

@@ -12,6 +12,8 @@ namespace GridVids.Services
     {
         private string _baseDir;
         private readonly Random _rng = new Random();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> _durationCache = new();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string FrameRate, string BitRate)> _metadataCache = new();
 
         public ScriptOrchestrator()
         {
@@ -105,7 +107,7 @@ namespace GridVids.Services
             catch (Exception ex) { Debug.WriteLine($"Error launching script: {ex.Message}"); }
         }
 
-        public Process? StartMpvInstance(string videoPath, IntPtr windowHandle, bool randomStart = true, int totalInstances = 1, int instanceIndex = 0, bool isMuted = true, int volume = 10, bool isSloMo = false, string? ipcPipeName = null)
+        public Process? StartMpvInstance(string videoPath, IntPtr windowHandle, bool randomStart = true, int totalInstances = 1, int instanceIndex = 0, bool isMuted = true, int volume = 10, bool isSloMo = false, string? ipcPipeName = null, bool isLowRes = false)
         {
             double startTime = 0;
             if (randomStart)
@@ -143,7 +145,6 @@ namespace GridVids.Services
                 "--no-border",
                 "--keep-open=yes",
                 "--loop-file=inf",
-                "--hwdec=auto",
                 "--scale=bilinear",
                 "--cscale=bilinear",
                 "--dscale=bilinear",
@@ -159,17 +160,54 @@ namespace GridVids.Services
                 "--input-vo-keyboard=no",
                 "--cache=yes",
                 "--cache-pause=no",
-                "--demuxer-max-bytes=500MiB",
-                "--demuxer-max-back-bytes=500MiB",
-                "--demuxer-seekable-cache=yes",
-                "--video-reversal-buffer=500MiB",
-                "--audio-reversal-buffer=200MiB",
-                "--video-sync=display-resample",
-                "--vd-lavc-threads=0",
-                "--vd-lavc-fast=yes",
-                "--hr-seek=yes",
-                "--hr-seek-framedrop=no"
+                "--vd-lavc-fast=yes"
             };
+
+            if (isLowRes)
+            {
+                // Ultra-lightweight settings for small stacked quadrant overlays:
+                // - Offload decode from GPU VCN (hwdec=no) so main scrolling videos get 100% of hardware decode
+                // - Software decoder honors skipframe=nonref + skiploopfilter=all (skips B-frames & deblocking)
+                // - gpu-dumb-mode + sync-interval=0 minimizes DWM/GPU swapchain overhead
+                args.AddRange(new[]
+                {
+                    "--hwdec=no",
+                    "--gpu-dumb-mode=yes",
+                    "--d3d11-sync-interval=0",
+                    "--vd-lavc-threads=1",
+                    "--vd-lavc-skiploopfilter=all",
+                    "--vd-lavc-skipframe=nonref",
+                    "--vf=fps=15",
+                    "--framedrop=decoder+vo",
+                    "--video-sync=desync",
+                    "--dither=no",
+                    "--deband=no",
+                    "--interpolation=no",
+                    "--tscale=nearest",
+                    "--hr-seek=no",
+                    "--demuxer-max-bytes=16MiB",
+                    "--demuxer-max-back-bytes=4MiB",
+                    "--video-reversal-buffer=24MiB",
+                    "--no-audio"
+                });
+            }
+            else
+            {
+                args.AddRange(new[]
+                {
+                    "--hwdec=auto",
+                    "--d3d11-sync-interval=0",
+                    "--demuxer-max-bytes=128MiB",
+                    "--demuxer-max-back-bytes=64MiB",
+                    "--demuxer-seekable-cache=yes",
+                    "--video-reversal-buffer=128MiB",
+                    "--audio-reversal-buffer=32MiB",
+                    "--video-sync=display-resample",
+                    "--vd-lavc-threads=2",
+                    "--hr-seek=yes",
+                    "--hr-seek-framedrop=no"
+                });
+            }
 
             if (!string.IsNullOrEmpty(ipcPipeName))
             {
@@ -188,7 +226,7 @@ namespace GridVids.Services
                 args.Add("--speed=0.7");
             }
 
-            if (isMuted)
+            if (isMuted || isLowRes)
             {
                 args.Add("--mute=yes");
                 args.Add("--volume=0");
@@ -213,7 +251,13 @@ namespace GridVids.Services
 
             try
             {
-                return Process.Start(psi);
+                var proc = Process.Start(psi);
+                if (proc != null && isLowRes)
+                {
+                    // Keep stacked overlays below normal priority so UI scrolling and main background videos stay smooth
+                    try { proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+                }
+                return proc;
             }
             catch (Exception ex)
             {
@@ -224,6 +268,11 @@ namespace GridVids.Services
 
         private double GetVideoDuration(string videoPath)
         {
+            if (_durationCache.TryGetValue(videoPath, out double cachedDuration))
+            {
+                return cachedDuration;
+            }
+
             string mpvPath = GetMpvBinaryPath();
             string? dir = Path.GetDirectoryName(mpvPath);
             if (dir == null) return 0;
@@ -250,6 +299,7 @@ namespace GridVids.Services
 
             if (double.TryParse(output.Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double duration))
             {
+                _durationCache[videoPath] = duration;
                 return duration;
             }
             return 0;
@@ -257,6 +307,11 @@ namespace GridVids.Services
 
         public (string FrameRate, string BitRate) GetVideoMetadata(string videoPath)
         {
+            if (_metadataCache.TryGetValue(videoPath, out var cached))
+            {
+                return cached;
+            }
+
             string mpvPath = GetMpvBinaryPath();
             string? dir = Path.GetDirectoryName(mpvPath);
             if (dir == null) return ("", "");
@@ -312,7 +367,9 @@ namespace GridVids.Services
                     }
                 }
 
-                return (frameRate, bitRate);
+                var result = (frameRate, bitRate);
+                _metadataCache[videoPath] = result;
+                return result;
             }
             catch
             {

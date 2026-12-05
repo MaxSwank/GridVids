@@ -70,7 +70,7 @@ namespace GridVids.Services
             }
         }
 
-        public async Task PlayAsync(IEnumerable<IGridSlot> slots, List<string> videos)
+        public async Task PlayAsync(IEnumerable<IGridSlot> slots, List<string> videos, bool isLowRes = false)
         {
             var tasks = new List<Task>();
             var slotList = new List<IGridSlot>(slots);
@@ -119,7 +119,7 @@ namespace GridVids.Services
                     int totalInstances = videoInstanceCounts[video];
                     int instanceIndex = videoInstanceIndices[video].Pop();
 
-                    tasks.Add(TransitionSlotAsync(slot, video, totalInstances, instanceIndex));
+                    tasks.Add(TransitionSlotAsync(slot, video, totalInstances, instanceIndex, isLowRes));
                 }
             }
             await Task.WhenAll(tasks);
@@ -133,8 +133,10 @@ namespace GridVids.Services
 
         public void Stop(IEnumerable<IGridSlot> slots)
         {
-            foreach (var slot in slots)
+            if (slots == null) return;
+            foreach (var slot in slots.ToList())
             {
+                if (slot == null) continue;
                 var oldProcess = slot.UpdateProcess(null, string.Empty);
                 // Offload cleanup to background thread to avoid UI blocking
                 if (oldProcess != null)
@@ -178,14 +180,14 @@ namespace GridVids.Services
             catch { }
         }
 
-        public async Task<(Process? Process, string IpcPipeName)> PreloadMpvAsync(IGridSlot slot, string videoPath)
+        public async Task<(Process? Process, string IpcPipeName)> PreloadMpvAsync(IGridSlot slot, string videoPath, bool isLowRes = false)
         {
             await _processLaunchSemaphore.WaitAsync();
             try
             {
                 var handle = slot.WindowHandle;
                 string ipcPipeName = $"gridvids_mpv_{Guid.NewGuid():N}";
-                var proc = await Task.Run(() => _orchestrator.StartMpvInstance(videoPath, handle, IsRandomStartEnabled, 1, 0, IsMuted, Volume, IsSloMo, ipcPipeName));
+                var proc = await Task.Run(() => _orchestrator.StartMpvInstance(videoPath, handle, IsRandomStartEnabled, 1, 0, IsMuted, Volume, IsSloMo, ipcPipeName, isLowRes));
                 return (proc, ipcPipeName);
             }
             finally
@@ -207,7 +209,7 @@ namespace GridVids.Services
             }
         }
 
-        private async Task TransitionSlotAsync(IGridSlot slot, string videoPath, int totalInstances = 1, int instanceIndex = 0)
+        private async Task TransitionSlotAsync(IGridSlot slot, string videoPath, int totalInstances = 1, int instanceIndex = 0, bool isLowRes = false)
         {
             await _processLaunchSemaphore.WaitAsync();
             Process? newProcess = null;
@@ -218,7 +220,7 @@ namespace GridVids.Services
                 var handle = slot.WindowHandle;
 
                 // Run the heavy process creation (Launch + ffrprobe duration check) on a background thread
-                newProcess = await Task.Run(() => _orchestrator.StartMpvInstance(videoPath, handle, IsRandomStartEnabled, totalInstances, instanceIndex, IsMuted, Volume, IsSloMo, ipcPipeName));
+                newProcess = await Task.Run(() => _orchestrator.StartMpvInstance(videoPath, handle, IsRandomStartEnabled, totalInstances, instanceIndex, IsMuted, Volume, IsSloMo, ipcPipeName, isLowRes));
             }
             finally
             {

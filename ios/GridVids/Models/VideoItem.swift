@@ -3,6 +3,7 @@ import Foundation
 enum VideoItem: Identifiable, Hashable, Sendable {
     case file(URL)
     case photoAsset(localIdentifier: String)
+    case googleDriveFile(fileId: String, name: String)
 
     var id: String {
         switch self {
@@ -10,6 +11,8 @@ enum VideoItem: Identifiable, Hashable, Sendable {
             return "file:\(url.standardizedFileURL.path)"
         case .photoAsset(let localIdentifier):
             return "photo:\(localIdentifier)"
+        case .googleDriveFile(let fileId, _):
+            return "gdrive:\(fileId)"
         }
     }
 
@@ -19,6 +22,8 @@ enum VideoItem: Identifiable, Hashable, Sendable {
             return url.lastPathComponent
         case .photoAsset(let localIdentifier):
             return localIdentifier
+        case .googleDriveFile(_, let name):
+            return name
         }
     }
 }

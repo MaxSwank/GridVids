@@ -144,7 +144,8 @@ namespace GridVids.ViewModels
                         var video = newVideos[i];
                         if (slot.WindowHandle == IntPtr.Zero) continue;
 
-                        var (proc, ipcPipe) = await _playbackService.PreloadMpvAsync(slot, video);
+                        bool isStackOverlay = StackSlots.Contains(slot);
+                        var (proc, ipcPipe) = await _playbackService.PreloadMpvAsync(slot, video, isLowRes: isStackOverlay);
                         if (proc != null)
                         {
                             await Task.Delay(400);

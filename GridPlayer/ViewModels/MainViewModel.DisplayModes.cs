@@ -176,20 +176,21 @@ namespace GridVids.ViewModels
                 finally { _suppressAutoRun = false; }
             }
 
+            // If Scrolling Wall is active alongside Auto-Swap, pre-render the new Rows x Columns layout
+            // off-screen while the current scrolling wall keeps playing, then swap seamlessly.
+            if (IsScrollEnabled)
+            {
+                var batch = GetCurrentActiveVideoBatch();
+                if (batch.Count == 0 && _currentVideoBatch.Count > 0) batch = _currentVideoBatch.ToList();
+                await SwapScrollGridSeamlesslyAsync(batch);
+                return;
+            }
+
             // If Stackable is active alongside Auto-Swap, clear existing overlays so they re-align to the new grid
             if (IsStackableEnabled)
             {
                 _stackQuadrantStep = 0;
                 ClearStackSlots();
-            }
-
-            // If Scrolling Wall is active alongside Auto-Swap, restart scrolling wall with the new Rows x Columns
-            if (IsScrollEnabled)
-            {
-                var batch = GetCurrentActiveVideoBatch();
-                if (batch.Count == 0 && _currentVideoBatch.Count > 0) batch = _currentVideoBatch.ToList();
-                await StartScrollAsync(batch);
-                return;
             }
 
             UpdateGrid();

@@ -125,10 +125,10 @@ public partial class MainWindow : Window
             }
         }
 
-        // Polling Timer for Auto-Hide and Clicks
+        // Polling Timer for Auto-Hide and Hover Metadata
         _pollingTimer = new Avalonia.Threading.DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(30)
+            Interval = TimeSpan.FromMilliseconds(100)
         };
         _pollingTimer.Tick += PollingTimer_Tick;
         _pollingTimer.Start();

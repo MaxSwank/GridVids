@@ -25,6 +25,7 @@ final class ScrollOffsetState {
 final class GridPlaybackEngine {
     private(set) var slots: [VideoSlotController]
     let photoService: PhotoLibraryService
+    let driveService: GoogleDriveService
     let scrollState = ScrollOffsetState()
 
     private(set) var gridLayout: GridLayout
@@ -93,11 +94,13 @@ final class GridPlaybackEngine {
         settings: SettingsStore = SettingsStore(),
         folderScanner: FileFolderScanner = FileFolderScanner(),
         photoService: PhotoLibraryService = PhotoLibraryService(),
+        driveService: GoogleDriveService = GoogleDriveService(),
         library: VideoLibrary = VideoLibrary()
     ) {
         self.settings = settings
         self.folderScanner = folderScanner
         self.photoService = photoService
+        self.driveService = driveService
         self.library = library
         let initialLayout = settings.gridLayout
         self.gridLayout = initialLayout
@@ -164,6 +167,14 @@ final class GridPlaybackEngine {
                 currentSourceName = displayName
                 statusMessage = "Tap Source to reconnect Photos library."
             }
+
+        case .googleDriveFolder(let folderId, let displayName):
+            if driveService.isSignedIn {
+                await loadGoogleDriveFolder(id: folderId, name: displayName, persist: false)
+            } else {
+                currentSourceName = displayName
+                statusMessage = "Tap Source to sign in to Google Drive."
+            }
         }
     }
 
@@ -179,6 +190,10 @@ final class GridPlaybackEngine {
             return
         }
         await loadPhotoAlbum(id: id, name: name, persist: true)
+    }
+
+    func selectGoogleDriveFolder(id: String, name: String) async {
+        await loadGoogleDriveFolder(id: id, name: name, persist: true)
     }
 
     private func loadFolder(url: URL, displayName: String, saveBookmark: Bool) async {
@@ -225,6 +240,28 @@ final class GridPlaybackEngine {
         isScanning = false
         currentSourceName = name
         applyLoadedItems(items, emptyMessage: "No videos found in “\(name)”.")
+    }
+
+    private func loadGoogleDriveFolder(id: String, name: String, persist: Bool) async {
+        isScanning = true
+        statusMessage = nil
+        stopPlayback(clearSource: false)
+        folderScanner.releaseActiveFolder()
+
+        if persist {
+            settings.lastSource = .googleDriveFolder(folderId: id, displayName: name)
+        }
+
+        do {
+            let items = try await driveService.listVideosRecursively(in: id)
+            isScanning = false
+            currentSourceName = name
+            applyLoadedItems(items, emptyMessage: "No .mp4, .mov, or .m4v videos found in “\(name)”.")
+        } catch {
+            isScanning = false
+            currentSourceName = name
+            statusMessage = error.localizedDescription
+        }
     }
 
     private func applyLoadedItems(_ items: [VideoItem], emptyMessage: String) {
@@ -324,7 +361,8 @@ final class GridPlaybackEngine {
                                 totalInstances: candidate.total,
                                 instanceIndex: candidate.idx,
                                 isMuted: muted,
-                                photoService: service
+                                photoService: service,
+                                driveService: driveService
                             ) {
                                 return (slotIndex, staged, skipped)
                             }
@@ -493,7 +531,8 @@ final class GridPlaybackEngine {
                     totalInstances: 1,
                     instanceIndex: 0,
                     isMuted: muted,
-                    photoService: service
+                    photoService: service,
+                    driveService: driveService
                 ) {
                     stagedResult = staged
                     break
@@ -820,7 +859,8 @@ final class GridPlaybackEngine {
                                 totalInstances: 1,
                                 instanceIndex: 0,
                                 isMuted: muted,
-                                photoService: service
+                                photoService: service,
+                                driveService: driveService
                             ) {
                                 return (slotIndex, staged, skipped)
                             }
@@ -908,7 +948,8 @@ final class GridPlaybackEngine {
                     totalInstances: 1,
                     instanceIndex: 0,
                     isMuted: muted,
-                    photoService: service
+                    photoService: service,
+                    driveService: driveService
                 ) {
                     stagedResult = staged
                     break

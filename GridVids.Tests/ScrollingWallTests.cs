@@ -404,5 +404,53 @@ namespace GridVids.Tests
             Assert.Single(vm.StackSlots);
             Assert.Same(stackSlotTopLeft, vm.StackSlots[0]);
         }
+
+        [Fact]
+        public void Test_PreRenderingScrollSwapSlots_StayParkedWhileOldSlotsKeepScrolling()
+        {
+            var vm = CreateIsolatedViewModel();
+            vm.ContainerWidth = 1000;
+            vm.ContainerHeight = 600;
+            vm.IsScrollEnabled = true;
+
+            vm.ScrollSlots.Clear();
+
+            var oldVisibleSlot = new VideoSlotViewModel
+            {
+                CollageX = 0,
+                CollageY = 100,
+                CollageWidth = 500,
+                CollageHeight = 300,
+                IsCollageVisible = true
+            };
+            var preRenderSlot = new VideoSlotViewModel
+            {
+                CollageX = 0,
+                CollageY = 0,
+                CollageWidth = 333,
+                CollageHeight = 200,
+                IsCollageVisible = false // parked off-screen at EffectiveX/Y = -10000 while mpv buffers
+            };
+
+            vm.ScrollSlots.Add(oldVisibleSlot);
+            vm.ScrollSlots.Add(preRenderSlot);
+
+            Assert.Equal(-10000, preRenderSlot.EffectiveX);
+            Assert.Equal(-10000, preRenderSlot.EffectiveY);
+
+            // Advance scroll while swap is pre-rendering
+            vm.AdvanceScrollPositions(dy: -30, effectiveH: 600, isDown: false);
+
+            // Old visible slot keeps scrolling smoothly
+            Assert.Equal(70, oldVisibleSlot.CollageY, 3);
+            // Pre-rendering slot stays parked at its target grid position ready for cutover
+            Assert.Equal(0, preRenderSlot.CollageY, 3);
+            Assert.Contains(preRenderSlot, vm.ScrollSlots);
+
+            // Upon cutover, revealing preRenderSlot moves it onto screen at exact (0, 0)
+            preRenderSlot.IsCollageVisible = true;
+            Assert.Equal(0, preRenderSlot.EffectiveX);
+            Assert.Equal(0, preRenderSlot.EffectiveY);
+        }
     }
 }
