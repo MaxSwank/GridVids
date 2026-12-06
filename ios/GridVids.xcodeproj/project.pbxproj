@@ -24,6 +24,11 @@
 		A10000150000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000150000000000000001 /* Assets.xcassets */; };
 		A10000160000000000000001 /* GoogleDriveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000160000000000000001 /* GoogleDriveService.swift */; };
 		A10000170000000000000001 /* GoogleDrivePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000170000000000000001 /* GoogleDrivePickerView.swift */; };
+		A10000180000000000000001 /* SMBDriveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000180000000000000001 /* SMBDriveService.swift */; };
+		A10000190000000000000001 /* SMBDrivePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000190000000000000001 /* SMBDrivePickerView.swift */; };
+		A10000220000000000000001 /* LocalStreamProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000220000000000000001 /* LocalStreamProxy.swift */; };
+		A10000200000000000000001 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = P10000020000000000000001 /* AMSMB2 */; };
+		A10000210000000000000001 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = P10000020000000000000001 /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		A20000010000000000000001 /* GridVidsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000010000000000000001 /* GridVidsTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -36,6 +41,20 @@
 			remoteInfo = GridVids;
 		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D10000050000000000000001 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				A10000210000000000000001 /* AMSMB2 in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		B00000010000000000000001 /* GridVids.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GridVids.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -58,6 +77,9 @@
 		B10000150000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000160000000000000001 /* GoogleDriveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDriveService.swift; sourceTree = "<group>"; };
 		B10000170000000000000001 /* GoogleDrivePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDrivePickerView.swift; sourceTree = "<group>"; };
+		B10000180000000000000001 /* SMBDriveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBDriveService.swift; sourceTree = "<group>"; };
+		B10000190000000000000001 /* SMBDrivePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBDrivePickerView.swift; sourceTree = "<group>"; };
+		B10000220000000000000001 /* LocalStreamProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStreamProxy.swift; sourceTree = "<group>"; };
 		B20000010000000000000001 /* GridVidsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridVidsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -66,6 +88,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000200000000000000001 /* AMSMB2 in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -128,6 +151,8 @@
 				B10000060000000000000001 /* PhotoLibraryService.swift */,
 				B10000070000000000000001 /* VideoLibrary.swift */,
 				B10000160000000000000001 /* GoogleDriveService.swift */,
+				B10000180000000000000001 /* SMBDriveService.swift */,
+				B10000220000000000000001 /* LocalStreamProxy.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -150,6 +175,7 @@
 				B10000130000000000000001 /* ControlOverlayView.swift */,
 				B10000140000000000000001 /* ContentView.swift */,
 				B10000170000000000000001 /* GoogleDrivePickerView.swift */,
+				B10000190000000000000001 /* SMBDrivePickerView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -172,12 +198,16 @@
 				D10000030000000000000001 /* Sources */,
 				D10000020000000000000001 /* Frameworks */,
 				D10000040000000000000001 /* Resources */,
+				D10000050000000000000001 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = GridVids;
+			packageProductDependencies = (
+				P10000020000000000000001 /* AMSMB2 */,
+			);
 			productName = GridVids;
 			productReference = B00000010000000000000001 /* GridVids.app */;
 			productType = "com.apple.product-type.application";
@@ -228,6 +258,9 @@
 				Base,
 			);
 			mainGroup = E00000010000000000000001;
+			packageReferences = (
+				P10000010000000000000001 /* XCRemoteSwiftPackageReference "AMSMB2" */,
+			);
 			productRefGroup = E00000020000000000000001 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -277,6 +310,9 @@
 				A10000140000000000000001 /* ContentView.swift in Sources */,
 				A10000160000000000000001 /* GoogleDriveService.swift in Sources */,
 				A10000170000000000000001 /* GoogleDrivePickerView.swift in Sources */,
+				A10000180000000000000001 /* SMBDriveService.swift in Sources */,
+				A10000190000000000000001 /* SMBDrivePickerView.swift in Sources */,
+				A10000220000000000000001 /* LocalStreamProxy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -500,6 +536,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		P10000010000000000000001 /* XCRemoteSwiftPackageReference "AMSMB2" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/amosavian/AMSMB2";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.0.3;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		P10000020000000000000001 /* AMSMB2 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = P10000010000000000000001 /* XCRemoteSwiftPackageReference "AMSMB2" */;
+			productName = AMSMB2;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = F00000010000000000000001 /* Project object */;
 }

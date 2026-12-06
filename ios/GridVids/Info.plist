@@ -35,6 +35,17 @@
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>GridVids scans your local network to discover and play videos from SMB network drives.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smb._tcp</string>
+	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>GridVids accesses your Photos library so you can play videos from your albums in a 2x2 grid.</string>
 	<key>UIApplicationSceneManifest</key>

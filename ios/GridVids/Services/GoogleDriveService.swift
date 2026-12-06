@@ -326,7 +326,7 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
                 var components = URLComponents(string: "https://www.googleapis.com/drive/v3/files")!
                 var items = [
                     URLQueryItem(name: "q", value: query),
-                    URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,mimeType)"),
+                    URLQueryItem(name: "fields", value: "nextPageToken,files(id,name,mimeType,size)"),
                     URLQueryItem(name: "pageSize", value: "200"),
                     URLQueryItem(name: "supportsAllDrives", value: "true"),
                     URLQueryItem(name: "includeItemsFromAllDrives", value: "true")
@@ -350,7 +350,8 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
                     if file.mimeType == "application/vnd.google-apps.folder" {
                         queue.append(file.id)
                     } else if Self.isPlayableVideo(name: file.name, mimeType: file.mimeType) {
-                        results.append(.googleDriveFile(fileId: file.id, name: file.name))
+                        let size = file.size.flatMap { Int64($0) }
+                        results.append(.googleDriveFile(fileId: file.id, name: file.name, fileSize: size))
                     }
                 }
                 pageToken = decoded.nextPageToken
@@ -360,9 +361,65 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
         return results
     }
 
-    func cachedLocalAsset(forFileId fileId: String, name: String) async throws -> AVURLAsset {
-        let localURL = try await downloadToCacheIfNeeded(fileId: fileId, name: name)
-        return AVURLAsset(url: localURL, options: [
+    func streamingAsset(forFileId fileId: String, name: String, fileSize: Int64?) async throws -> AVURLAsset {
+        // Verify we have a valid token up front before registering the proxy stream
+        _ = try await validAccessToken()
+
+        let rawExt = (name as NSString).pathExtension.lowercased()
+        let ext = Self.playableExtensions.contains(rawExt) ? rawExt : "mp4"
+        let streamID = "gdrive-\(UUID().uuidString)"
+        let mediaURL = URL(string: "https://www.googleapis.com/drive/v3/files/\(fileId)?alt=media&supportsAllDrives=true&acknowledgeAbuse=true")!
+        let metaURL = URL(string: "https://www.googleapis.com/drive/v3/files/\(fileId)?fields=size&supportsAllDrives=true")!
+
+        let source = ProxyStreamSource(
+            knownSize: fileSize,
+            contentType: LocalStreamProxy.mimeType(forExtension: ext),
+            fetchSize: { [weak self] in
+                guard let self else { throw GoogleDriveError.notSignedIn }
+                let token = try await self.validAccessToken()
+                var req = URLRequest(url: metaURL)
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                let (data, response) = try await URLSession.shared.data(for: req)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    throw GoogleDriveError.apiError("Could not read file size.")
+                }
+                struct SizeResp: Decodable { let size: String? }
+                if let decoded = try? JSONDecoder().decode(SizeResp.self, from: data),
+                   let str = decoded.size, let val = Int64(str), val > 0 {
+                    return val
+                }
+                throw GoogleDriveError.apiError("File size unavailable.")
+            },
+            fetchRange: { [weak self] start, endInclusive in
+                guard let self else { throw GoogleDriveError.notSignedIn }
+                for attempt in 0..<2 {
+                    let token = try await self.validAccessToken(forceRefresh: attempt > 0)
+                    var req = URLRequest(url: mediaURL)
+                    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                    req.setValue("bytes=\(start)-\(endInclusive)", forHTTPHeaderField: "Range")
+                    req.timeoutInterval = 20
+
+                    let (data, response) = try await URLSession.shared.data(for: req)
+                    guard let http = response as? HTTPURLResponse else {
+                        throw GoogleDriveError.apiError("Invalid response.")
+                    }
+                    if http.statusCode == 401 && attempt == 0 {
+                        continue
+                    }
+                    guard http.statusCode == 206 || http.statusCode == 200 else {
+                        let body = String(data: data.prefix(250), encoding: .utf8) ?? ""
+                        let msg = "HTTP \(http.statusCode)\(body.isEmpty ? "" : ": \(body)")"
+                        await self.recordPlaybackError(msg)
+                        throw GoogleDriveError.apiError(msg)
+                    }
+                    return data
+                }
+                throw GoogleDriveError.apiError("Unauthorized (HTTP 401).")
+            }
+        )
+
+        let proxyURL = try await LocalStreamProxy.shared.register(id: streamID, fileExtension: ext, source: source)
+        return AVURLAsset(url: proxyURL, options: [
             AVURLAssetPreferPreciseDurationAndTimingKey: false
         ])
     }
@@ -556,4 +613,5 @@ private struct DriveFileEntry: Decodable {
     let id: String
     let name: String
     let mimeType: String?
+    let size: String?
 }

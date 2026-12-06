@@ -6,6 +6,7 @@ enum VideoSource: Codable, Equatable, Sendable {
     case folder(bookmarkData: Data, displayName: String)
     case photoAlbum(localIdentifier: String, displayName: String)
     case googleDriveFolder(folderId: String, displayName: String)
+    case smbFolder(host: String, share: String, folderPath: String, displayName: String)
 
     var displayName: String {
         switch self {
@@ -14,6 +15,8 @@ enum VideoSource: Codable, Equatable, Sendable {
         case .photoAlbum(_, let name):
             return name
         case .googleDriveFolder(_, let name):
+            return name
+        case .smbFolder(_, _, _, let name):
             return name
         }
     }

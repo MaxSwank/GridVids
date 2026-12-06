@@ -5,6 +5,7 @@ struct ControlOverlayView: View {
     let onPickFolder: () -> Void
     let onPickPhotoAlbum: () -> Void
     let onPickGoogleDrive: () -> Void
+    let onPickSMB: () -> Void
     let onUserInteraction: () -> Void
 
     var body: some View {
@@ -31,6 +32,13 @@ struct ControlOverlayView: View {
                         onPickGoogleDrive()
                     } label: {
                         Label("Google Drive Folder…", systemImage: "icloud.and.arrow.down")
+                    }
+
+                    Button {
+                        onUserInteraction()
+                        onPickSMB()
+                    } label: {
+                        Label("SMB Network Drive…", systemImage: "externaldrive.connected.to.line.below")
                     }
                 } label: {
                     HStack(spacing: 6) {

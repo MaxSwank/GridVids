@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var showFolderImporter = false
     @State private var showPhotoAlbumPicker = false
     @State private var showGoogleDrivePicker = false
+    @State private var showSMBPicker = false
     @State private var autoHideTask: Task<Void, Never>?
 
     private let autoHideDelaySeconds: Double = 4.0
@@ -103,6 +104,7 @@ struct ContentView: View {
                     onPickFolder: { showFolderImporter = true },
                     onPickPhotoAlbum: { showPhotoAlbumPicker = true },
                     onPickGoogleDrive: { showGoogleDrivePicker = true },
+                    onPickSMB: { showSMBPicker = true },
                     onUserInteraction: { scheduleAutoHide() }
                 )
                 .transition(.opacity)
@@ -139,6 +141,20 @@ struct ContentView: View {
             GoogleDrivePickerView(driveService: engine.driveService) { folder in
                 Task {
                     await engine.selectGoogleDriveFolder(id: folder.id, name: folder.name)
+                    scheduleAutoHide()
+                }
+            }
+        }
+        .sheet(isPresented: $showSMBPicker) {
+            SMBDrivePickerView(smbService: engine.smbService) { connection, password, share, folderPath, displayName in
+                Task {
+                    await engine.selectSMBFolder(
+                        connection: connection,
+                        password: password,
+                        share: share,
+                        folderPath: folderPath,
+                        displayName: displayName
+                    )
                     scheduleAutoHide()
                 }
             }
@@ -214,7 +230,7 @@ struct ContentView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
             } else {
-                Text("Select a folder from Files/USB, a Photos album, or Google Drive to start playing.")
+                Text("Select a folder from Files/USB, Photos, Google Drive, or an SMB network drive.")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -256,6 +272,16 @@ struct ContentView: View {
                     showGoogleDrivePicker = true
                 } label: {
                     Label("Select Google Drive Folder", systemImage: "icloud.and.arrow.down")
+                        .frame(maxWidth: 260)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .controlSize(.large)
+
+                Button {
+                    showSMBPicker = true
+                } label: {
+                    Label("Select SMB Network Drive", systemImage: "externaldrive.connected.to.line.below")
                         .frame(maxWidth: 260)
                 }
                 .buttonStyle(.bordered)
