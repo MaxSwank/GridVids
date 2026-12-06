@@ -105,6 +105,7 @@ final class GridPlaybackEngine {
     private var preloadedScrollStrip: [Int: StagedSlotPlayback]?
     private var preloadedTargetSlot: Int?
     private var preloadedPlayback: StagedSlotPlayback?
+    private var inFlightVideoIDs: Set<String> = []
 
     private var stackLoopTask: Task<Void, Never>?
     private var stackGeneration: UInt64 = 0
@@ -340,29 +341,30 @@ final class GridPlaybackEngine {
         isPreparingGrid = true
         updateIdleTimer()
 
-        // Pick a generous candidate pool (at least 3 per slot) so no slot is left blank if a clip fails
-        let candidateCount = max(slotCount * 3, min(library.count, slotCount * 3))
-        let candidates = library.pickRandomItems(count: candidateCount)
-        let instanceCounts = Dictionary(grouping: candidates.prefix(slotCount), by: \.id).mapValues(\.count)
+        // Pick distinct primary + non-excluded fallback candidates per slot
+        let batches = library.pickUniqueBatches(slotCount: slotCount, fallbacksPerSlot: 2, excluding: [])
+        let primaryItems = batches.compactMap(\.first)
+        let instanceCounts = Dictionary(grouping: primaryItems, by: \.id).mapValues(\.count)
         var instanceIndices: [String: [Int]] = [:]
         for (id, count) in instanceCounts {
             instanceIndices[id] = Array(0..<count).shuffled()
         }
 
-        // Partition candidates across all active slots (primary + fallback candidates per slot)
         var slotCandidates: [[(item: VideoItem, total: Int, idx: Int)]] = Array(repeating: [], count: slotCount)
-        for slotIndex in 0..<slotCount where slotIndex < candidates.count {
-            let primary = candidates[slotIndex]
-            let total = instanceCounts[primary.id] ?? 1
-            let idx = instanceIndices[primary.id]?.popLast() ?? 0
-            slotCandidates[slotIndex].append((primary, total, idx))
-        }
-        if candidates.count > slotCount {
-            for extraIdx in slotCount..<candidates.count {
-                let targetSlot = extraIdx % slotCount
-                slotCandidates[targetSlot].append((candidates[extraIdx], 1, 0))
+        for slotIndex in 0..<min(slotCount, batches.count) {
+            let batch = batches[slotIndex]
+            for (bIdx, item) in batch.enumerated() {
+                if bIdx == 0 {
+                    let total = instanceCounts[item.id] ?? 1
+                    let idx = instanceIndices[item.id]?.popLast() ?? 0
+                    slotCandidates[slotIndex].append((item, total, idx))
+                } else {
+                    slotCandidates[slotIndex].append((item, 1, 0))
+                }
             }
         }
+        let reservedIDs = Set(primaryItems.map(\.id))
+        inFlightVideoIDs.formUnion(reservedIDs)
 
         let muted = isMuted
         let service = photoService
@@ -372,6 +374,7 @@ final class GridPlaybackEngine {
         // then start all slots simultaneously
         startupTask = Task { [weak self] in
             guard let self else { return }
+            defer { self.inFlightVideoIDs.subtract(reservedIDs) }
 
             var prepared: [Int: StagedSlotPlayback] = [:]
             var failedIDs: [String] = []
@@ -447,6 +450,7 @@ final class GridPlaybackEngine {
 
             for slotIndex in 0..<self.slots.count {
                 if let staged = prepared[slotIndex] {
+                    self.library.markPlayed(staged.item.id)
                     self.slots[slotIndex].commit(staged, isMuted: self.isMuted, rate: self.playbackRate, shouldPlay: false)
                 }
             }
@@ -926,6 +930,28 @@ final class GridPlaybackEngine {
         }
     }
 
+    /// Returns IDs of all videos currently playing, staged, or in-flight across base/scroll slots, stack corners, and preloads.
+    private func allActiveAndStagedIDs() -> Set<String> {
+        var ids = inFlightVideoIDs
+        for slot in slots {
+            if let id = slot.currentItem?.id {
+                ids.insert(id)
+            }
+        }
+        for entry in stackOwnedPlaybacks {
+            ids.insert(entry.itemID)
+        }
+        if let preloadedScrollStrip {
+            for staged in preloadedScrollStrip.values {
+                ids.insert(staged.item.id)
+            }
+        }
+        if let preloadedID = preloadedPlayback?.item.id {
+            ids.insert(preloadedID)
+        }
+        return ids
+    }
+
     /// Preloads a full strip of ready-to-play, seeked videos off-screen ahead of time
     /// so the next wrapped scroll strip commits instantaneously without any blank gap.
     private func beginPreloadingNextScrollStrip() {
@@ -935,9 +961,10 @@ final class GridPlaybackEngine {
         let stripSize = itemsPerStrip
         guard stripSize > 0 else { return }
 
-        let activeIDs = Set(slots.compactMap { $0.currentItem?.id })
-        let candidates = library.pickRandomItems(count: max(stripSize * 3, min(library.count, stripSize * 3)), excluding: activeIDs)
-        guard !candidates.isEmpty else { return }
+        let batches = library.pickUniqueBatches(slotCount: stripSize, fallbacksPerSlot: 2, excluding: allActiveAndStagedIDs())
+        guard !batches.isEmpty else { return }
+        let reservedIDs = Set(batches.compactMap(\.first?.id))
+        inFlightVideoIDs.formUnion(reservedIDs)
 
         let generation = playbackGeneration
         let preloadID = scrollStripPreloadID
@@ -946,18 +973,17 @@ final class GridPlaybackEngine {
         let drive = driveService
 
         scrollStripPreloadTask = Task { [weak self] in
+            defer {
+                if let self {
+                    self.inFlightVideoIDs.subtract(reservedIDs)
+                }
+            }
             var prepared: [Int: StagedSlotPlayback] = [:]
             var skippedIDs: [String] = []
 
             await withTaskGroup(of: (Int, StagedSlotPlayback?, [String]).self) { group in
-                for itemIdx in 0..<stripSize {
-                    let primary = candidates[itemIdx % candidates.count]
-                    var list = [primary]
-                    if candidates.count > stripSize {
-                        for extra in stride(from: stripSize + itemIdx, to: candidates.count, by: stripSize) {
-                            list.append(candidates[extra])
-                        }
-                    }
+                for itemIdx in 0..<batches.count {
+                    let list = batches[itemIdx]
 
                     group.addTask {
                         var skipped: [String] = []
@@ -1014,6 +1040,7 @@ final class GridPlaybackEngine {
         for (itemIdx, staged) in prepared {
             let slotIndex = startSlot + itemIdx
             if slotIndex < slots.count {
+                library.markPlayed(staged.item.id)
                 slots[slotIndex].commit(staged, isMuted: isMuted, rate: playbackRate, shouldPlay: isPlaying)
             } else {
                 staged.discard()
@@ -1078,9 +1105,10 @@ final class GridPlaybackEngine {
             }
         }
 
-        let activeIDs = Set(slots.compactMap { $0.currentItem?.id })
-        let candidates = library.pickRandomItems(count: max(stripSize * 3, min(library.count, stripSize * 3)), excluding: activeIDs)
-        guard !candidates.isEmpty else { return }
+        let batches = library.pickUniqueBatches(slotCount: endSlot - startSlot, fallbacksPerSlot: 2, excluding: allActiveAndStagedIDs())
+        guard !batches.isEmpty else { return }
+        let reservedIDs = Set(batches.compactMap(\.first?.id))
+        inFlightVideoIDs.formUnion(reservedIDs)
 
         let generation = playbackGeneration
         let muted = isMuted
@@ -1088,19 +1116,18 @@ final class GridPlaybackEngine {
         let drive = driveService
 
         scrollRowRecycleTasks[rowIndex] = Task { [weak self] in
+            defer {
+                if let self {
+                    self.inFlightVideoIDs.subtract(reservedIDs)
+                }
+            }
             var prepared: [Int: StagedSlotPlayback] = [:]
             var skippedIDs: [String] = []
 
             await withTaskGroup(of: (Int, StagedSlotPlayback?, [String]).self) { group in
-                for itemIdx in 0..<(endSlot - startSlot) {
+                for itemIdx in 0..<batches.count {
                     let slotIndex = startSlot + itemIdx
-                    let primary = candidates[itemIdx % candidates.count]
-                    var list = [primary]
-                    if candidates.count > stripSize {
-                        for extra in stride(from: stripSize + itemIdx, to: candidates.count, by: stripSize) {
-                            list.append(candidates[extra])
-                        }
-                    }
+                    let list = batches[itemIdx]
 
                     group.addTask {
                         var skipped: [String] = []
@@ -1166,8 +1193,8 @@ final class GridPlaybackEngine {
         scrollRowRecycleTasks.removeAll()
         clearScrollStripPreload()
         clearStackOverlays()
-        clearStackOverlays()
         clearPreload()
+        inFlightVideoIDs.removeAll()
     }
 
     private func clearPreload() {
@@ -1366,19 +1393,12 @@ final class GridPlaybackEngine {
             stackQuadrantStep += 1
 
             let slotCount = slots.count
-            // Every tile gets its own distinct random video for this quadrant
-            let uniqueCount = slotCount
-
-            var excludedIDs = Set(slots.compactMap { $0.currentItem?.id })
-            for entry in stackOwnedPlaybacks {
-                excludedIDs.insert(entry.itemID)
-            }
-
-            let candidates = library.pickRandomItems(
-                count: max(uniqueCount * 3, min(library.count, uniqueCount * 3)),
-                excluding: excludedIDs
-            )
-            guard !candidates.isEmpty else { return }
+            // Every tile gets its own distinct random video for this quadrant, excluding all active/in-flight videos
+            let batches = library.pickUniqueBatches(slotCount: slotCount, fallbacksPerSlot: 2, excluding: allActiveAndStagedIDs())
+            guard !batches.isEmpty else { return }
+            let reservedIDs = Set(batches.compactMap(\.first?.id))
+            inFlightVideoIDs.formUnion(reservedIDs)
+            defer { inFlightVideoIDs.subtract(reservedIDs) }
 
             let muted = isMuted
             let service = photoService
@@ -1387,13 +1407,8 @@ final class GridPlaybackEngine {
 
             var preparedBySlot: [Int: StagedSlotPlayback] = [:]
             await withTaskGroup(of: (Int, StagedSlotPlayback?).self) { group in
-                for slotIndex in 0..<uniqueCount {
-                    var list = [candidates[slotIndex % candidates.count]]
-                    if candidates.count > uniqueCount {
-                        for extra in stride(from: uniqueCount + slotIndex, to: candidates.count, by: uniqueCount) {
-                            list.append(candidates[extra])
-                        }
-                    }
+                for slotIndex in 0..<batches.count {
+                    let list = batches[slotIndex]
                     group.addTask {
                         for item in list {
                             if Task.isCancelled { return (slotIndex, nil) }
@@ -1436,6 +1451,7 @@ final class GridPlaybackEngine {
                 let obs = staged.takeEndObserver()
                 staged.player.isMuted = isMuted
                 staged.player.defaultRate = rate
+                library.markPlayed(staged.item.id)
                 stackOwnedPlaybacks.append((player: staged.player, observer: obs, itemID: staged.item.id))
                 slots[slotIndex].setStackPlayer(staged.player, forQuadrant: quadIndex)
                 staged.player.playImmediately(atRate: rate)
@@ -1470,15 +1486,11 @@ final class GridPlaybackEngine {
         let slotCount = slots.count
         guard slotCount > 0, !library.isEmpty else { return }
 
-        var excludedIDs = Set(slots.compactMap { $0.currentItem?.id })
-        for entry in stackOwnedPlaybacks {
-            excludedIDs.insert(entry.itemID)
-        }
-        let candidates = library.pickRandomItems(
-            count: max(slotCount * 3, min(library.count, slotCount * 3)),
-            excluding: excludedIDs
-        )
-        guard !candidates.isEmpty else { return }
+        let batches = library.pickUniqueBatches(slotCount: slotCount, fallbacksPerSlot: 2, excluding: allActiveAndStagedIDs())
+        guard !batches.isEmpty else { return }
+        let reservedIDs = Set(batches.compactMap(\.first?.id))
+        inFlightVideoIDs.formUnion(reservedIDs)
+        defer { inFlightVideoIDs.subtract(reservedIDs) }
 
         let muted = isMuted
         let service = photoService
@@ -1486,13 +1498,8 @@ final class GridPlaybackEngine {
 
         var prepared: [Int: StagedSlotPlayback] = [:]
         await withTaskGroup(of: (Int, StagedSlotPlayback?).self) { group in
-            for slotIndex in 0..<slotCount {
-                var list = [candidates[slotIndex % candidates.count]]
-                if candidates.count > slotCount {
-                    for extra in stride(from: slotCount + slotIndex, to: candidates.count, by: slotCount) {
-                        list.append(candidates[extra])
-                    }
-                }
+            for slotIndex in 0..<batches.count {
+                let list = batches[slotIndex]
                 group.addTask {
                     for item in list {
                         if Task.isCancelled { return (slotIndex, nil) }

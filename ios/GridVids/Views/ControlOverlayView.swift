@@ -216,7 +216,7 @@ struct ControlOverlayView: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: engine.gridLayout == .twoByTwo ? "square.grid.2x2" : "square.grid.3x3")
+                        Image(systemName: engine.gridLayout.systemImage)
                         Text(engine.gridLayout.label)
                             .monospacedDigit()
                     }

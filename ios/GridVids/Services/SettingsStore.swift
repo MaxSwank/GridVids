@@ -1,6 +1,7 @@
 import Foundation
 
 enum GridLayout: String, CaseIterable, Codable, Sendable {
+    case oneByOne = "1x1"
     case twoByTwo = "2x2"
     case threeByTwo = "3x2"
     case threeByThree = "3x3"
@@ -9,6 +10,7 @@ enum GridLayout: String, CaseIterable, Codable, Sendable {
 
     var rows: Int {
         switch self {
+        case .oneByOne: return 1
         case .twoByTwo: return 2
         case .threeByTwo: return 3
         case .threeByThree: return 3
@@ -19,6 +21,7 @@ enum GridLayout: String, CaseIterable, Codable, Sendable {
 
     var columns: Int {
         switch self {
+        case .oneByOne: return 1
         case .twoByTwo: return 2
         case .threeByTwo: return 2
         case .threeByThree: return 3
@@ -29,6 +32,14 @@ enum GridLayout: String, CaseIterable, Codable, Sendable {
 
     var slotCount: Int { rows * columns }
     var label: String { "\(rows)×\(columns)" }
+
+    var systemImage: String {
+        switch self {
+        case .oneByOne: return "square"
+        case .twoByTwo: return "square.grid.2x2"
+        default: return "square.grid.3x3"
+        }
+    }
 
     var next: GridLayout {
         let all = Self.allCases
