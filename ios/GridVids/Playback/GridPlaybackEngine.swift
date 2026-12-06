@@ -140,7 +140,7 @@ final class GridPlaybackEngine {
         self.scrollDirection = settings.scrollDirection
         self.slots = (0..<initialLayout.slotCount).map { VideoSlotController(index: $0) }
         self.swapQueue = ShuffledSlotQueue(slotCount: initialLayout.slotCount)
-        self.isMuted = settings.isMuted
+        self.isMuted = true
         self.isSloMoEnabled = settings.isSloMoEnabled
         self.isFitModeEnabled = settings.isFitModeEnabled
         self.isStackModeEnabled = settings.isStackModeEnabled

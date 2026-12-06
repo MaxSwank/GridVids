@@ -143,12 +143,6 @@ struct ContentView: View {
                 }
             }
         }
-        .task {
-            await engine.restoreLastSource()
-            if engine.isPlaying {
-                scheduleAutoHide()
-            }
-        }
         .onChange(of: scenePhase) { _, newPhase in
             engine.handleScenePhase(newPhase)
         }
@@ -220,7 +214,7 @@ struct ContentView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
             } else {
-                Text("Select a folder from Files/USB or a Photos album to play 4 videos simultaneously.")
+                Text("Select a folder from Files/USB, a Photos album, or Google Drive to start playing.")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
