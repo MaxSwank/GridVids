@@ -95,6 +95,50 @@ struct SMBDrivePickerView: View {
                 }
             }
 
+            if !smbService.favoriteFolders.isEmpty {
+                Section("Favorites") {
+                    ForEach(smbService.favoriteFolders) { fav in
+                        HStack {
+                            Button {
+                                let pw = smbService.savedPassword(for: fav.connection)
+                                smbService.stopNetworkScan()
+                                onSelectFolder(fav.connection, pw, fav.share, fav.folderPath, fav.folderName)
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Image(systemName: "folder.fill")
+                                        .foregroundStyle(.yellow)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(fav.folderName)
+                                            .foregroundStyle(.primary)
+                                            .fontWeight(.medium)
+                                        Text(fav.subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                smbService.removeFavoriteFolder(fav)
+                            } label: {
+                                Image(systemName: "star.fill")
+                                    .foregroundStyle(.yellow)
+                                    .padding(.leading, 8)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .onDelete { offsets in
+                        for index in offsets {
+                            smbService.removeFavoriteFolder(smbService.favoriteFolders[index])
+                        }
+                    }
+                }
+            }
+
             Section {
                 Button {
                     if smbService.isScanningNetwork {
@@ -241,29 +285,44 @@ struct SMBDrivePickerView: View {
                                 .foregroundStyle(.secondary)
                         } else {
                             ForEach(shares) { share in
-                                Button {
-                                    selectedShare = share.name
-                                    folderStack = [SMBFolder(name: share.name, path: "")]
-                                    step = .folderBrowse
-                                    Task { await loadCurrentFolder() }
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "folder.badge.person.crop")
-                                            .foregroundStyle(.blue)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(share.name)
-                                                .foregroundStyle(.primary)
-                                            if !share.comment.isEmpty {
-                                                Text(share.comment)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
+                                let cleanHost = normalizedHost()
+                                let isFav = smbService.isFavoriteFolder(host: cleanHost, share: share.name, folderPath: "")
+                                HStack {
+                                    Button {
+                                        selectedShare = share.name
+                                        folderStack = [SMBFolder(name: share.name, path: "")]
+                                        step = .folderBrowse
+                                        Task { await loadCurrentFolder() }
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: "folder.badge.person.crop")
+                                                .foregroundStyle(.blue)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(share.name)
+                                                    .foregroundStyle(.primary)
+                                                if !share.comment.isEmpty {
+                                                    Text(share.comment)
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                }
                                             }
+                                            Spacer()
+                                            Image(systemName: "chevron.right")
+                                                .font(.caption)
+                                                .foregroundStyle(.tertiary)
                                         }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption)
-                                            .foregroundStyle(.tertiary)
                                     }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        let fav = makeFavorite(share: share.name, folderPath: "", folderName: share.name)
+                                        smbService.toggleFavoriteFolder(fav)
+                                    } label: {
+                                        Image(systemName: isFav ? "star.fill" : "star")
+                                            .foregroundStyle(isFav ? .yellow : .secondary)
+                                            .padding(.leading, 8)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -306,20 +365,42 @@ struct SMBDrivePickerView: View {
                     }
 
                     Section {
-                        Button {
-                            let cleanHost = hostInput
-                                .trimmingCharacters(in: .whitespacesAndNewlines)
-                                .replacingOccurrences(of: "smb://", with: "", options: .caseInsensitive)
-                                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                            let cleanUser = usernameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let name = activeDisplayName.isEmpty ? cleanHost : activeDisplayName
-                            let connection = SMBServerConnection(host: cleanHost, username: cleanUser, displayName: name)
-                            smbService.stopNetworkScan()
-                            onSelectFolder(connection, passwordInput, selectedShare, currentFolder.path, currentFolder.name)
-                            dismiss()
-                        } label: {
-                            Label("Play videos in “\(currentFolder.name)”", systemImage: "play.circle.fill")
-                                .fontWeight(.semibold)
+                        let currentIsFav = smbService.isFavoriteFolder(
+                            host: normalizedHost(),
+                            share: selectedShare,
+                            folderPath: currentFolder.path
+                        )
+                        HStack {
+                            Button {
+                                let cleanHost = normalizedHost()
+                                let cleanUser = usernameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let name = activeDisplayName.isEmpty ? cleanHost : activeDisplayName
+                                let connection = SMBServerConnection(host: cleanHost, username: cleanUser, displayName: name)
+                                smbService.stopNetworkScan()
+                                onSelectFolder(connection, passwordInput, selectedShare, currentFolder.path, currentFolder.name)
+                                dismiss()
+                            } label: {
+                                Label("Play videos in “\(currentFolder.name)”", systemImage: "play.circle.fill")
+                                    .fontWeight(.semibold)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.blue)
+
+                            Spacer()
+
+                            Button {
+                                let fav = makeFavorite(
+                                    share: selectedShare,
+                                    folderPath: currentFolder.path,
+                                    folderName: currentFolder.name
+                                )
+                                smbService.toggleFavoriteFolder(fav)
+                            } label: {
+                                Image(systemName: currentIsFav ? "star.fill" : "star")
+                                    .foregroundStyle(currentIsFav ? .yellow : .secondary)
+                                    .padding(.leading, 8)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
 
@@ -329,20 +410,42 @@ struct SMBDrivePickerView: View {
                                 .foregroundStyle(.secondary)
                         } else {
                             ForEach(subfolders) { folder in
-                                Button {
-                                    folderStack.append(folder)
-                                    Task { await loadCurrentFolder() }
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "folder.fill")
-                                            .foregroundStyle(.blue)
-                                        Text(folder.name)
-                                            .foregroundStyle(.primary)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption)
-                                            .foregroundStyle(.tertiary)
+                                let isFav = smbService.isFavoriteFolder(
+                                    host: normalizedHost(),
+                                    share: selectedShare,
+                                    folderPath: folder.path
+                                )
+                                HStack {
+                                    Button {
+                                        folderStack.append(folder)
+                                        Task { await loadCurrentFolder() }
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: "folder.fill")
+                                                .foregroundStyle(.blue)
+                                            Text(folder.name)
+                                                .foregroundStyle(.primary)
+                                            Spacer()
+                                            Image(systemName: "chevron.right")
+                                                .font(.caption)
+                                                .foregroundStyle(.tertiary)
+                                        }
                                     }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        let fav = makeFavorite(
+                                            share: selectedShare,
+                                            folderPath: folder.path,
+                                            folderName: folder.name
+                                        )
+                                        smbService.toggleFavoriteFolder(fav)
+                                    } label: {
+                                        Image(systemName: isFav ? "star.fill" : "star")
+                                            .foregroundStyle(isFav ? .yellow : .secondary)
+                                            .padding(.leading, 8)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -353,6 +456,27 @@ struct SMBDrivePickerView: View {
     }
 
     // MARK: - Actions
+
+    private func normalizedHost() -> String {
+        hostInput
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "smb://", with: "", options: .caseInsensitive)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    private func makeFavorite(share: String, folderPath: String, folderName: String) -> SMBFavoriteFolder {
+        let cleanHost = normalizedHost()
+        let cleanUser = usernameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let serverName = activeDisplayName.isEmpty ? cleanHost : activeDisplayName
+        return SMBFavoriteFolder(
+            host: cleanHost,
+            username: cleanUser,
+            serverDisplayName: serverName,
+            share: share,
+            folderPath: folderPath,
+            folderName: folderName
+        )
+    }
 
     private func connectToServer() async {
         let cleanHost = hostInput

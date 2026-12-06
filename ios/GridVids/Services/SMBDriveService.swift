@@ -51,17 +51,37 @@ struct SMBFolder: Identifiable, Hashable, Sendable {
     let path: String
 }
 
+struct SMBFavoriteFolder: Identifiable, Codable, Hashable, Sendable {
+    var id: String { "\(host.lowercased())|\(share.lowercased())|\(folderPath.lowercased())" }
+    let host: String
+    let username: String
+    let serverDisplayName: String
+    let share: String
+    let folderPath: String
+    let folderName: String
+
+    var connection: SMBServerConnection {
+        SMBServerConnection(host: host, username: username, displayName: serverDisplayName)
+    }
+
+    var subtitle: String {
+        folderPath.isEmpty ? "\(serverDisplayName) • \(share)" : "\(serverDisplayName) • \(share)/\(folderPath)"
+    }
+}
+
 @MainActor
 @Observable
 final class SMBDriveService: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
     private static let keychainService = "com.gridvids.ios.smb"
     private static let savedServersKey = "gridvids.smb.savedServers"
+    private static let favoriteFoldersKey = "gridvids.smb.favoriteFolders"
     private static let playableExtensions: Set<String> = ["mp4", "mov", "m4v"]
     private static let maxCacheBytes: Int64 = 300 * 1024 * 1024 // 300 MB rolling cache
 
     private(set) var isScanningNetwork: Bool = false
     private(set) var discoveredServers: [DiscoveredSMBServer] = []
     private(set) var savedServers: [SMBServerConnection] = []
+    private(set) var favoriteFolders: [SMBFavoriteFolder] = []
     private(set) var lastErrorDetail: String?
 
     @ObservationIgnored private var serviceBrowser: NetServiceBrowser?
@@ -84,6 +104,7 @@ final class SMBDriveService: NSObject, NetServiceBrowserDelegate, NetServiceDele
         self.cacheDirectory = dir
         super.init()
         loadSavedServers()
+        loadFavoriteFolders()
     }
 
     func recordPlaybackError(_ message: String) {
@@ -379,6 +400,41 @@ final class SMBDriveService: NSObject, NetServiceBrowserDelegate, NetServiceDele
             return
         }
         savedServers = decoded
+    }
+
+    // MARK: - Favorite Folders
+
+    func isFavoriteFolder(host: String, share: String, folderPath: String) -> Bool {
+        let key = "\(host.lowercased())|\(share.lowercased())|\(folderPath.lowercased())"
+        return favoriteFolders.contains { $0.id == key }
+    }
+
+    func toggleFavoriteFolder(_ favorite: SMBFavoriteFolder) {
+        if let idx = favoriteFolders.firstIndex(where: { $0.id == favorite.id }) {
+            favoriteFolders.remove(at: idx)
+        } else {
+            favoriteFolders.insert(favorite, at: 0)
+        }
+        persistFavoriteFolders()
+    }
+
+    func removeFavoriteFolder(_ favorite: SMBFavoriteFolder) {
+        favoriteFolders.removeAll { $0.id == favorite.id }
+        persistFavoriteFolders()
+    }
+
+    private func persistFavoriteFolders() {
+        if let data = try? JSONEncoder().encode(favoriteFolders) {
+            UserDefaults.standard.set(data, forKey: Self.favoriteFoldersKey)
+        }
+    }
+
+    private func loadFavoriteFolders() {
+        guard let data = UserDefaults.standard.data(forKey: Self.favoriteFoldersKey),
+              let decoded = try? JSONDecoder().decode([SMBFavoriteFolder].self, from: data) else {
+            return
+        }
+        favoriteFolders = decoded
     }
 
     // MARK: - SMB2 Client Operations

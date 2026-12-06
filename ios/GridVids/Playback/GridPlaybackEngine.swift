@@ -136,12 +136,17 @@ final class GridPlaybackEngine {
         self.smbService = smbService ?? SMBDriveService()
         self.library = library
         let initialLayout = settings.gridLayout
+        let initialScrollEnabled = settings.isScrollModeEnabled
+        let initialDirection = settings.scrollDirection
         self.gridLayout = initialLayout
         self.isAutoGridSwapEnabled = settings.isAutoGridSwapEnabled
-        self.isScrollModeEnabled = false
+        self.isScrollModeEnabled = initialScrollEnabled
         self.scrollSpeed = settings.scrollSpeed
-        self.scrollDirection = settings.scrollDirection
-        self.slots = (0..<initialLayout.slotCount).map { VideoSlotController(index: $0) }
+        self.scrollDirection = initialDirection
+        let initialVisibleStrips = initialDirection.isHorizontal ? initialLayout.columns : initialLayout.rows
+        let initialItemsPerStrip = initialDirection.isHorizontal ? initialLayout.rows : initialLayout.columns
+        let initialSlotCount = initialScrollEnabled ? ((initialVisibleStrips + 1) * initialItemsPerStrip) : initialLayout.slotCount
+        self.slots = (0..<initialSlotCount).map { VideoSlotController(index: $0) }
         self.swapQueue = ShuffledSlotQueue(slotCount: initialLayout.slotCount)
         self.isMuted = true
         self.isSloMoEnabled = settings.isSloMoEnabled
@@ -149,8 +154,7 @@ final class GridPlaybackEngine {
         self.isStackModeEnabled = settings.isStackModeEnabled
         self.stackDelaySeconds = settings.stackDelaySeconds
         self.swapIntervalSeconds = settings.swapIntervalSeconds
-        let initialVisibleStrips = settings.scrollDirection.isHorizontal ? initialLayout.columns : initialLayout.rows
-        self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, extraStrips: 1, direction: settings.scrollDirection)
+        self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, extraStrips: 1, direction: initialDirection)
 
         configureAudioSession()
     }

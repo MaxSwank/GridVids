@@ -12,6 +12,7 @@ struct GoogleDrivePickerView: View {
         GoogleDriveFolder(id: "root", name: "My Drive")
     ]
     @State private var subfolders: [GoogleDriveFolder] = []
+    @State private var favoriteFolders: [GoogleDriveFolder] = []
 
     private var currentFolder: GoogleDriveFolder {
         folderStack.last ?? GoogleDriveFolder(id: "root", name: "My Drive")
@@ -61,6 +62,43 @@ struct GoogleDrivePickerView: View {
                                 .foregroundStyle(.red)
                         }
 
+                        if !favoriteFolders.isEmpty && folderStack.count == 1 {
+                            Section("Favorites") {
+                                ForEach(favoriteFolders) { fav in
+                                    HStack {
+                                        Button {
+                                            onSelectFolder(fav)
+                                            dismiss()
+                                        } label: {
+                                            HStack {
+                                                Image(systemName: "folder.fill")
+                                                    .foregroundStyle(.yellow)
+                                                Text(fav.name)
+                                                    .foregroundStyle(.primary)
+                                                    .fontWeight(.medium)
+                                                Spacer()
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            favoriteFolders = driveService.removeFavoriteFolder(fav)
+                                        } label: {
+                                            Image(systemName: "star.fill")
+                                                .foregroundStyle(.yellow)
+                                                .padding(.leading, 8)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .onDelete { offsets in
+                                    for index in offsets {
+                                        favoriteFolders = driveService.removeFavoriteFolder(favoriteFolders[index])
+                                    }
+                                }
+                            }
+                        }
+
                         if folderStack.count > 1 {
                             Button {
                                 folderStack.removeLast()
@@ -71,12 +109,28 @@ struct GoogleDrivePickerView: View {
                         }
 
                         Section {
-                            Button {
-                                onSelectFolder(currentFolder)
-                                dismiss()
-                            } label: {
-                                Label("Play videos in “\(currentFolder.name)”", systemImage: "play.circle.fill")
-                                    .fontWeight(.semibold)
+                            let currentIsFav = favoriteFolders.contains { $0.id == currentFolder.id }
+                            HStack {
+                                Button {
+                                    onSelectFolder(currentFolder)
+                                    dismiss()
+                                } label: {
+                                    Label("Play videos in “\(currentFolder.name)”", systemImage: "play.circle.fill")
+                                        .fontWeight(.semibold)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.blue)
+
+                                Spacer()
+
+                                Button {
+                                    favoriteFolders = driveService.toggleFavoriteFolder(currentFolder)
+                                } label: {
+                                    Image(systemName: currentIsFav ? "star.fill" : "star")
+                                        .foregroundStyle(currentIsFav ? .yellow : .secondary)
+                                        .padding(.leading, 8)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
 
@@ -86,20 +140,33 @@ struct GoogleDrivePickerView: View {
                                     .foregroundStyle(.secondary)
                             } else {
                                 ForEach(subfolders) { folder in
-                                    Button {
-                                        folderStack.append(folder)
-                                        Task { await loadCurrentFolder() }
-                                    } label: {
-                                        HStack {
-                                            Image(systemName: "folder.fill")
-                                                .foregroundStyle(.blue)
-                                            Text(folder.name)
-                                                .foregroundStyle(.primary)
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .font(.caption)
-                                                .foregroundStyle(.tertiary)
+                                    let isFav = favoriteFolders.contains { $0.id == folder.id }
+                                    HStack {
+                                        Button {
+                                            folderStack.append(folder)
+                                            Task { await loadCurrentFolder() }
+                                        } label: {
+                                            HStack {
+                                                Image(systemName: "folder.fill")
+                                                    .foregroundStyle(.blue)
+                                                Text(folder.name)
+                                                    .foregroundStyle(.primary)
+                                                Spacer()
+                                                Image(systemName: "chevron.right")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.tertiary)
+                                            }
                                         }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            favoriteFolders = driveService.toggleFavoriteFolder(folder)
+                                        } label: {
+                                            Image(systemName: isFav ? "star.fill" : "star")
+                                                .foregroundStyle(isFav ? .yellow : .secondary)
+                                                .padding(.leading, 8)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
                                 }
                             }
@@ -125,6 +192,7 @@ struct GoogleDrivePickerView: View {
                 }
             }
             .task {
+                favoriteFolders = driveService.loadFavoriteFolders()
                 isSignedIn = driveService.isSignedIn
                 if isSignedIn && driveService.isConfigured {
                     await loadCurrentFolder()

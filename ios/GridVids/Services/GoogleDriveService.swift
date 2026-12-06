@@ -31,7 +31,7 @@ enum GoogleDriveError: LocalizedError {
     }
 }
 
-struct GoogleDriveFolder: Identifiable, Hashable, Sendable {
+struct GoogleDriveFolder: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let name: String
 }
@@ -42,6 +42,7 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
     private static let accessTokenAccount = "access_token"
     private static let refreshTokenAccount = "refresh_token"
     private static let expiryAccount = "token_expiry"
+    private static let favoriteFoldersKey = "gridvids.gdrive.favoriteFolders"
 
     private static let playableExtensions: Set<String> = ["mp4", "mov", "m4v"]
     private static let maxCacheBytes: Int64 = 300 * 1024 * 1024 // 300 MB rolling cache
@@ -53,6 +54,40 @@ final class GoogleDriveService: NSObject, ASWebAuthenticationPresentationContext
 
     func recordPlaybackError(_ message: String) {
         lastErrorDetail = message
+    }
+
+    // MARK: - Favorite Folders
+
+    func loadFavoriteFolders() -> [GoogleDriveFolder] {
+        guard let data = UserDefaults.standard.data(forKey: Self.favoriteFoldersKey),
+              let decoded = try? JSONDecoder().decode([GoogleDriveFolder].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    @discardableResult
+    func toggleFavoriteFolder(_ folder: GoogleDriveFolder) -> [GoogleDriveFolder] {
+        var list = loadFavoriteFolders()
+        if let idx = list.firstIndex(where: { $0.id == folder.id }) {
+            list.remove(at: idx)
+        } else {
+            list.insert(folder, at: 0)
+        }
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: Self.favoriteFoldersKey)
+        }
+        return list
+    }
+
+    @discardableResult
+    func removeFavoriteFolder(_ folder: GoogleDriveFolder) -> [GoogleDriveFolder] {
+        var list = loadFavoriteFolders()
+        list.removeAll { $0.id == folder.id }
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: Self.favoriteFoldersKey)
+        }
+        return list
     }
 
     private lazy var cacheDirectory: URL = {
