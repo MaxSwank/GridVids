@@ -1,0 +1,429 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		M10000010000000000000001 /* GridVidsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000010000000000000001 /* GridVidsApp.swift */; };
+		M10000020000000000000001 /* VideoItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000020000000000000001 /* VideoItem.swift */; };
+		M10000030000000000000001 /* VideoSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000030000000000000001 /* VideoSource.swift */; };
+		M10000040000000000000001 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000040000000000000001 /* SettingsStore.swift */; };
+		M10000050000000000000001 /* FileFolderScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000050000000000000001 /* FileFolderScanner.swift */; };
+		M10000060000000000000001 /* PhotoLibraryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000060000000000000001 /* PhotoLibraryService.swift */; };
+		M10000070000000000000001 /* VideoLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000070000000000000001 /* VideoLibrary.swift */; };
+		M10000080000000000000001 /* PlaybackHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000080000000000000001 /* PlaybackHelpers.swift */; };
+		M10000090000000000000001 /* VideoSlotController.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000090000000000000001 /* VideoSlotController.swift */; };
+		M10000100000000000000001 /* GridPlaybackEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000100000000000000001 /* GridPlaybackEngine.swift */; };
+		M10000110000000000000001 /* VideoTileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000110000000000000001 /* VideoTileView.swift */; };
+		M10000120000000000000001 /* PhotoAlbumPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000120000000000000001 /* PhotoAlbumPickerView.swift */; };
+		M10000130000000000000001 /* ControlOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000130000000000000001 /* ControlOverlayView.swift */; };
+		M10000140000000000000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000140000000000000001 /* ContentView.swift */; };
+		M10000150000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = N10000150000000000000001 /* Assets.xcassets */; };
+		M10000160000000000000001 /* GoogleDriveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000160000000000000001 /* GoogleDriveService.swift */; };
+		M10000170000000000000001 /* GoogleDrivePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000170000000000000001 /* GoogleDrivePickerView.swift */; };
+		M10000180000000000000001 /* SMBDriveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000180000000000000001 /* SMBDriveService.swift */; };
+		M10000190000000000000001 /* SMBDrivePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000190000000000000001 /* SMBDrivePickerView.swift */; };
+		M10000200000000000000001 /* LocalStreamProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000200000000000000001 /* LocalStreamProxy.swift */; };
+		M10000230000000000000001 /* MPVPlayerInstance.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000230000000000000001 /* MPVPlayerInstance.swift */; };
+		M10000210000000000000001 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = MP0000020000000000000001 /* AMSMB2 */; };
+		M10000220000000000000001 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = MP0000020000000000000001 /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		MD0000050000000000000001 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				M10000220000000000000001 /* AMSMB2 in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		N00000010000000000000001 /* GridVids.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GridVids.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		N10000000000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		N10000010000000000000001 /* GridVidsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridVidsApp.swift; sourceTree = "<group>"; };
+		N10000020000000000000001 /* VideoItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoItem.swift; sourceTree = "<group>"; };
+		N10000030000000000000001 /* VideoSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoSource.swift; sourceTree = "<group>"; };
+		N10000040000000000000001 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
+		N10000050000000000000001 /* FileFolderScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileFolderScanner.swift; sourceTree = "<group>"; };
+		N10000060000000000000001 /* PhotoLibraryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryService.swift; sourceTree = "<group>"; };
+		N10000070000000000000001 /* VideoLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoLibrary.swift; sourceTree = "<group>"; };
+		N10000080000000000000001 /* PlaybackHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackHelpers.swift; sourceTree = "<group>"; };
+		N10000090000000000000001 /* VideoSlotController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoSlotController.swift; sourceTree = "<group>"; };
+		N10000100000000000000001 /* GridPlaybackEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridPlaybackEngine.swift; sourceTree = "<group>"; };
+		N10000110000000000000001 /* VideoTileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTileView.swift; sourceTree = "<group>"; };
+		N10000120000000000000001 /* PhotoAlbumPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoAlbumPickerView.swift; sourceTree = "<group>"; };
+		N10000130000000000000001 /* ControlOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlOverlayView.swift; sourceTree = "<group>"; };
+		N10000140000000000000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		N10000150000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		N10000160000000000000001 /* GoogleDriveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDriveService.swift; sourceTree = "<group>"; };
+		N10000170000000000000001 /* GoogleDrivePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDrivePickerView.swift; sourceTree = "<group>"; };
+		N10000180000000000000001 /* SMBDriveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBDriveService.swift; sourceTree = "<group>"; };
+		N10000190000000000000001 /* SMBDrivePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBDrivePickerView.swift; sourceTree = "<group>"; };
+		N10000200000000000000001 /* LocalStreamProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStreamProxy.swift; sourceTree = "<group>"; };
+		N10000230000000000000001 /* MPVPlayerInstance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MPVPlayerInstance.swift; sourceTree = "<group>"; };
+		N10000240000000000000001 /* GridVids-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "GridVids-Bridging-Header.h"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		MD0000020000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				M10000210000000000000001 /* AMSMB2 in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		ME0000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				ME1000010000000000000001 /* GridVids */,
+				ME0000020000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		ME0000020000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				N00000010000000000000001 /* GridVids.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		ME1000010000000000000001 /* GridVids */ = {
+			isa = PBXGroup;
+			children = (
+				N10000010000000000000001 /* GridVidsApp.swift */,
+				N10000240000000000000001 /* GridVids-Bridging-Header.h */,
+				N10000000000000000000001 /* Info.plist */,
+				N10000150000000000000001 /* Assets.xcassets */,
+				ME1000020000000000000001 /* Models */,
+				ME1000030000000000000001 /* Services */,
+				ME1000040000000000000001 /* Playback */,
+				ME1000050000000000000001 /* Views */,
+			);
+			path = GridVids;
+			sourceTree = "<group>";
+		};
+		ME1000020000000000000001 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				N10000020000000000000001 /* VideoItem.swift */,
+				N10000030000000000000001 /* VideoSource.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		ME1000030000000000000001 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				N10000040000000000000001 /* SettingsStore.swift */,
+				N10000050000000000000001 /* FileFolderScanner.swift */,
+				N10000060000000000000001 /* PhotoLibraryService.swift */,
+				N10000070000000000000001 /* VideoLibrary.swift */,
+				N10000160000000000000001 /* GoogleDriveService.swift */,
+				N10000180000000000000001 /* SMBDriveService.swift */,
+				N10000200000000000000001 /* LocalStreamProxy.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		ME1000040000000000000001 /* Playback */ = {
+			isa = PBXGroup;
+			children = (
+				N10000080000000000000001 /* PlaybackHelpers.swift */,
+				N10000090000000000000001 /* VideoSlotController.swift */,
+				N10000230000000000000001 /* MPVPlayerInstance.swift */,
+				N10000100000000000000001 /* GridPlaybackEngine.swift */,
+			);
+			path = Playback;
+			sourceTree = "<group>";
+		};
+		ME1000050000000000000001 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				N10000110000000000000001 /* VideoTileView.swift */,
+				N10000120000000000000001 /* PhotoAlbumPickerView.swift */,
+				N10000130000000000000001 /* ControlOverlayView.swift */,
+				N10000140000000000000001 /* ContentView.swift */,
+				N10000170000000000000001 /* GoogleDrivePickerView.swift */,
+				N10000190000000000000001 /* SMBDrivePickerView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		MD0000010000000000000001 /* GridVids */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = MF1000010000000000000001 /* Build configuration list for PBXNativeTarget "GridVids" */;
+			buildPhases = (
+				MD0000030000000000000001 /* Sources */,
+				MD0000020000000000000001 /* Frameworks */,
+				MD0000040000000000000001 /* Resources */,
+				MD0000050000000000000001 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GridVids;
+			packageProductDependencies = (
+				MP0000020000000000000001 /* AMSMB2 */,
+			);
+			productName = GridVids;
+			productReference = N00000010000000000000001 /* GridVids.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		MF0000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					MD0000010000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = MF0000020000000000000001 /* Build configuration list for PBXProject "GridVids" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = ME0000010000000000000001;
+			packageReferences = (
+				MP0000010000000000000001 /* XCRemoteSwiftPackageReference "AMSMB2" */,
+			);
+			productRefGroup = ME0000020000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				MD0000010000000000000001 /* GridVids */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		MD0000040000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				M10000150000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		MD0000030000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				M10000010000000000000001 /* GridVidsApp.swift in Sources */,
+				M10000020000000000000001 /* VideoItem.swift in Sources */,
+				M10000030000000000000001 /* VideoSource.swift in Sources */,
+				M10000040000000000000001 /* SettingsStore.swift in Sources */,
+				M10000050000000000000001 /* FileFolderScanner.swift in Sources */,
+				M10000060000000000000001 /* PhotoLibraryService.swift in Sources */,
+				M10000070000000000000001 /* VideoLibrary.swift in Sources */,
+				M10000080000000000000001 /* PlaybackHelpers.swift in Sources */,
+				M10000090000000000000001 /* VideoSlotController.swift in Sources */,
+				M10000100000000000000001 /* GridPlaybackEngine.swift in Sources */,
+				M10000110000000000000001 /* VideoTileView.swift in Sources */,
+				M10000120000000000000001 /* PhotoAlbumPickerView.swift in Sources */,
+				M10000130000000000000001 /* ControlOverlayView.swift in Sources */,
+				M10000140000000000000001 /* ContentView.swift in Sources */,
+				M10000160000000000000001 /* GoogleDriveService.swift in Sources */,
+				M10000170000000000000001 /* GoogleDrivePickerView.swift in Sources */,
+				M10000180000000000000001 /* SMBDriveService.swift in Sources */,
+				M10000190000000000000001 /* SMBDrivePickerView.swift in Sources */,
+				M10000200000000000000001 /* LocalStreamProxy.swift in Sources */,
+				M10000230000000000000001 /* MPVPlayerInstance.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		MF0000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		MF0000040000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		MF1000020000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 3F667924R6;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/include,
+				);
+				INFOPLIST_FILE = GridVids/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					/opt/homebrew/lib,
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/lib,
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lmpv",
+					"-framework",
+					OpenGL,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gridvids.macos;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "GridVids/GridVids-Bridging-Header.h";
+			};
+			name = Debug;
+		};
+		MF1000030000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 3F667924R6;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/include,
+				);
+				INFOPLIST_FILE = GridVids/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					/opt/homebrew/lib,
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					/opt/homebrew/lib,
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lmpv",
+					"-framework",
+					OpenGL,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.gridvids.macos;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "GridVids/GridVids-Bridging-Header.h";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		MF0000020000000000000001 /* Build configuration list for PBXProject "GridVids" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				MF0000030000000000000001 /* Debug */,
+				MF0000040000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		MF1000010000000000000001 /* Build configuration list for PBXNativeTarget "GridVids" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				MF1000020000000000000001 /* Debug */,
+				MF1000030000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		MP0000010000000000000001 /* XCRemoteSwiftPackageReference "AMSMB2" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/amosavian/AMSMB2";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.0.3;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		MP0000020000000000000001 /* AMSMB2 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = MP0000010000000000000001 /* XCRemoteSwiftPackageReference "AMSMB2" */;
+			productName = AMSMB2;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = MF0000010000000000000001 /* Project object */;
+}
