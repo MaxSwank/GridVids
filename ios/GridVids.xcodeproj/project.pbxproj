@@ -27,6 +27,7 @@
 		A10000180000000000000001 /* SMBDriveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000180000000000000001 /* SMBDriveService.swift */; };
 		A10000190000000000000001 /* SMBDrivePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000190000000000000001 /* SMBDrivePickerView.swift */; };
 		A10000220000000000000001 /* LocalStreamProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000220000000000000001 /* LocalStreamProxy.swift */; };
+		A10000230000000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000230000000000000001 /* SettingsView.swift */; };
 		A10000200000000000000001 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = P10000020000000000000001 /* AMSMB2 */; };
 		A10000210000000000000001 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = P10000020000000000000001 /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		A20000010000000000000001 /* GridVidsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000010000000000000001 /* GridVidsTests.swift */; };
@@ -80,6 +81,7 @@
 		B10000180000000000000001 /* SMBDriveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBDriveService.swift; sourceTree = "<group>"; };
 		B10000190000000000000001 /* SMBDrivePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBDrivePickerView.swift; sourceTree = "<group>"; };
 		B10000220000000000000001 /* LocalStreamProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStreamProxy.swift; sourceTree = "<group>"; };
+		B10000230000000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		B20000010000000000000001 /* GridVidsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridVidsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -176,6 +178,7 @@
 				B10000140000000000000001 /* ContentView.swift */,
 				B10000170000000000000001 /* GoogleDrivePickerView.swift */,
 				B10000190000000000000001 /* SMBDrivePickerView.swift */,
+				B10000230000000000000001 /* SettingsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -313,6 +316,7 @@
 				A10000180000000000000001 /* SMBDriveService.swift in Sources */,
 				A10000190000000000000001 /* SMBDrivePickerView.swift in Sources */,
 				A10000220000000000000001 /* LocalStreamProxy.swift in Sources */,
+				A10000230000000000000001 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

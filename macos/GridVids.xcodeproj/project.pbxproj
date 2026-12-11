@@ -28,6 +28,7 @@
 		M10000190000000000000001 /* SMBDrivePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000190000000000000001 /* SMBDrivePickerView.swift */; };
 		M10000200000000000000001 /* LocalStreamProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000200000000000000001 /* LocalStreamProxy.swift */; };
 		M10000230000000000000001 /* MPVPlayerInstance.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000230000000000000001 /* MPVPlayerInstance.swift */; };
+		M10000250000000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N10000250000000000000001 /* SettingsView.swift */; };
 		M10000210000000000000001 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = MP0000020000000000000001 /* AMSMB2 */; };
 		M10000220000000000000001 /* AMSMB2 in Embed Frameworks */ = {isa = PBXBuildFile; productRef = MP0000020000000000000001 /* AMSMB2 */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -71,6 +72,7 @@
 		N10000200000000000000001 /* LocalStreamProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalStreamProxy.swift; sourceTree = "<group>"; };
 		N10000230000000000000001 /* MPVPlayerInstance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MPVPlayerInstance.swift; sourceTree = "<group>"; };
 		N10000240000000000000001 /* GridVids-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "GridVids-Bridging-Header.h"; sourceTree = "<group>"; };
+		N10000250000000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -159,6 +161,7 @@
 				N10000140000000000000001 /* ContentView.swift */,
 				N10000170000000000000001 /* GoogleDrivePickerView.swift */,
 				N10000190000000000000001 /* SMBDrivePickerView.swift */,
+				N10000250000000000000001 /* SettingsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -259,6 +262,7 @@
 				M10000190000000000000001 /* SMBDrivePickerView.swift in Sources */,
 				M10000200000000000000001 /* LocalStreamProxy.swift in Sources */,
 				M10000230000000000000001 /* MPVPlayerInstance.swift in Sources */,
+				M10000250000000000000001 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

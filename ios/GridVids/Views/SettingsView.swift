@@ -1,0 +1,60 @@
+import SwiftUI
+
+struct SettingsView: View {
+    let engine: GridPlaybackEngine
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Swipe Up and Down", selection: Binding(
+                        get: { engine.leftSwipeGestureMode },
+                        set: { engine.setLeftSwipeGestureMode($0) }
+                    )) {
+                        ForEach(VerticalSwipeGestureMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                } header: {
+                    Text("Gestures — Left Side")
+                } footer: {
+                    Text("Slide up or down on the left side of the screen.")
+                }
+
+                Section {
+                    Picker("Swipe Up and Down", selection: Binding(
+                        get: { engine.rightSwipeGestureMode },
+                        set: { engine.setRightSwipeGestureMode($0) }
+                    )) {
+                        ForEach(VerticalSwipeGestureMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                } header: {
+                    Text("Gestures — Right Side")
+                } footer: {
+                    Text("Slide up or down on the right side of the screen.")
+                }
+
+                Section {
+                    Toggle("Pinch to Zoom", isOn: Binding(
+                        get: { engine.isPinchToZoomEnabled },
+                        set: { engine.setPinchToZoomEnabled($0) }
+                    ))
+                } header: {
+                    Text("Zoom")
+                } footer: {
+                    Text("Zoom in on the entire screen with a pinch gesture and drag to pan.")
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}

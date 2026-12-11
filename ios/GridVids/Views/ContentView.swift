@@ -11,7 +11,20 @@ struct ContentView: View {
     @State private var showPhotoAlbumPicker = false
     @State private var showGoogleDrivePicker = false
     @State private var showSMBPicker = false
+    @State private var showSettings = false
     @State private var autoHideTask: Task<Void, Never>?
+
+    @State private var dragStartValue: Double?
+    @State private var activeSwipeMode: VerticalSwipeGestureMode?
+    @State private var isPanningZoom = false
+    @State private var zoomScale: CGFloat = 1.0
+    @State private var zoomBaseScale: CGFloat = 1.0
+    @State private var zoomOffset: CGSize = .zero
+    @State private var panBaseOffset: CGSize = .zero
+    @State private var gestureHUDIcon: String?
+    @State private var gestureHUDLabel: String?
+    @State private var gestureHUDProgress: Double?
+    @State private var hudHideTask: Task<Void, Never>?
 
     private let autoHideDelaySeconds: Double = 4.0
 
@@ -68,6 +81,10 @@ struct ContentView: View {
                         }
                     }
                 }
+                .scaleEffect(zoomScale)
+                .offset(zoomOffset)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
                 .onAppear {
                     engine.updateViewportCellSize(width: tileWidth, height: tileHeight)
                 }
@@ -76,7 +93,11 @@ struct ContentView: View {
                         width: newSize.width / CGFloat(cols),
                         height: newSize.height / CGFloat(rows)
                     )
+                    zoomOffset = clampedZoomOffset(zoomOffset, scale: zoomScale, in: newSize)
+                    panBaseOffset = zoomOffset
                 }
+                .simultaneousGesture(pinchToZoomGesture(in: geo.size))
+                .simultaneousGesture(leftSideVerticalDragGesture(in: geo.size))
             }
             .ignoresSafeArea()
 
@@ -105,9 +126,19 @@ struct ContentView: View {
                     onPickPhotoAlbum: { showPhotoAlbumPicker = true },
                     onPickGoogleDrive: { showGoogleDrivePicker = true },
                     onPickSMB: { showSMBPicker = true },
+                    onOpenSettings: { showSettings = true },
                     onUserInteraction: { scheduleAutoHide() }
                 )
                 .transition(.opacity)
+            }
+
+            // Floating HUD pill for left-side vertical swipe gesture
+            if let icon = gestureHUDIcon,
+               let label = gestureHUDLabel,
+               let progress = gestureHUDProgress {
+                gestureHUDView(icon: icon, label: label, progress: progress)
+                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                    .allowsHitTesting(false)
             }
         }
         .statusBarHidden(!showControls && engine.videoCount > 0)
@@ -159,8 +190,16 @@ struct ContentView: View {
                 }
             }
         }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(engine: engine)
+        }
         .onChange(of: scenePhase) { _, newPhase in
             engine.handleScenePhase(newPhase)
+        }
+        .onChange(of: engine.isPinchToZoomEnabled) { _, enabled in
+            if !enabled {
+                resetZoom()
+            }
         }
         .onChange(of: engine.isPlaying) { _, playing in
             if playing {
@@ -287,6 +326,16 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .tint(.white)
                 .controlSize(.large)
+
+                Button {
+                    showSettings = true
+                } label: {
+                    Label("Settings", systemImage: "gearshape.fill")
+                        .frame(maxWidth: 260)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white.opacity(0.8))
+                .controlSize(.large)
             }
         }
         .padding(28)
@@ -318,6 +367,185 @@ struct ContentView: View {
                 showControls = false
             }
         }
+    }
+
+    private func pinchToZoomGesture(in size: CGSize) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                guard engine.videoCount > 0,
+                      engine.hasActivePlayback,
+                      engine.isPinchToZoomEnabled else {
+                    return
+                }
+                let nextScale = min(max(zoomBaseScale * value.magnification, 1.0), 4.0)
+                zoomScale = nextScale
+                zoomOffset = clampedZoomOffset(zoomOffset, scale: nextScale, in: size)
+                showGestureHUD(
+                    icon: "magnifyingglass",
+                    label: String(format: "Zoom %.1fx", nextScale),
+                    progress: Double((nextScale - 1.0) / 3.0)
+                )
+            }
+            .onEnded { _ in
+                guard engine.isPinchToZoomEnabled else { return }
+                if zoomScale <= 1.02 {
+                    resetZoom()
+                } else {
+                    zoomBaseScale = zoomScale
+                    panBaseOffset = zoomOffset
+                }
+                scheduleGestureHUDHide()
+            }
+    }
+
+    private func resetZoom() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            zoomScale = 1.0
+            zoomOffset = .zero
+        }
+        zoomBaseScale = 1.0
+        panBaseOffset = .zero
+    }
+
+    private func clampedZoomOffset(_ proposed: CGSize, scale: CGFloat, in size: CGSize) -> CGSize {
+        guard scale > 1.0 else { return .zero }
+        let maxX = (size.width * (scale - 1.0)) / 2.0
+        let maxY = (size.height * (scale - 1.0)) / 2.0
+        return CGSize(
+            width: min(max(proposed.width, -maxX), maxX),
+            height: min(max(proposed.height, -maxY), maxY)
+        )
+    }
+
+    private func leftSideVerticalDragGesture(in size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard engine.videoCount > 0, engine.hasActivePlayback else {
+                    return
+                }
+
+                // Determine whether drag started in the left or right vertical-swipe zone
+                let zoneMode: VerticalSwipeGestureMode
+                if let activeSwipeMode {
+                    zoneMode = activeSwipeMode
+                } else if value.startLocation.x <= size.width * 0.35 {
+                    zoneMode = engine.leftSwipeGestureMode
+                } else if value.startLocation.x >= size.width * 0.65 {
+                    zoneMode = engine.rightSwipeGestureMode
+                } else {
+                    zoneMode = .off
+                }
+
+                // Handle left/right vertical swipe (Scroll Speed / Volume) if enabled and not panning zoom
+                let isMostlyVertical = abs(value.translation.height) > abs(value.translation.width)
+                if !isPanningZoom,
+                   zoneMode != .off,
+                   (activeSwipeMode != nil || isMostlyVertical) {
+                    if activeSwipeMode == nil {
+                        activeSwipeMode = zoneMode
+                    }
+                    let dragSpan = max(size.height * 0.55, 160)
+                    let deltaFraction = Double(-value.translation.height / dragSpan)
+
+                    switch zoneMode {
+                    case .off:
+                        break
+                    case .scrollSpeed:
+                        if dragStartValue == nil {
+                            dragStartValue = engine.scrollSpeed
+                        }
+                        let base = dragStartValue ?? engine.scrollSpeed
+                        let clamped = min(max(base + deltaFraction * 280.0, 20.0), 300.0)
+                        engine.setScrollSpeed(clamped)
+                        showGestureHUD(
+                            icon: "gauge.medium",
+                            label: "Speed \(Int(clamped.rounded()))",
+                            progress: (clamped - 20.0) / 280.0
+                        )
+                    case .volume:
+                        if dragStartValue == nil {
+                            dragStartValue = engine.isMuted ? 0.0 : Double(engine.volume)
+                        }
+                        let base = dragStartValue ?? Double(engine.volume)
+                        let clamped = min(max(base + deltaFraction, 0.0), 1.0)
+                        engine.setVolume(Float(clamped))
+                        let percent = Int((clamped * 100.0).rounded())
+                        let icon = percent == 0 ? "speaker.slash.fill" : (percent < 50 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
+                        let label = percent == 0 ? "Muted" : "Volume \(percent)%"
+                        showGestureHUD(icon: icon, label: label, progress: clamped)
+                    }
+                    return
+                }
+
+                // Pan around the screen while zoomed in
+                if engine.isPinchToZoomEnabled && zoomScale > 1.01 {
+                    isPanningZoom = true
+                    let proposed = CGSize(
+                        width: panBaseOffset.width + value.translation.width,
+                        height: panBaseOffset.height + value.translation.height
+                    )
+                    zoomOffset = clampedZoomOffset(proposed, scale: zoomScale, in: size)
+                }
+            }
+            .onEnded { _ in
+                if dragStartValue != nil || activeSwipeMode != nil {
+                    dragStartValue = nil
+                    activeSwipeMode = nil
+                    scheduleGestureHUDHide()
+                }
+                if isPanningZoom {
+                    isPanningZoom = false
+                    panBaseOffset = zoomOffset
+                }
+            }
+    }
+
+    private func showGestureHUD(icon: String, label: String, progress: Double) {
+        hudHideTask?.cancel()
+        gestureHUDIcon = icon
+        gestureHUDLabel = label
+        gestureHUDProgress = min(max(progress, 0), 1)
+    }
+
+    private func scheduleGestureHUDHide() {
+        hudHideTask?.cancel()
+        hudHideTask = Task {
+            try? await Task.sleep(for: .milliseconds(850))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                gestureHUDIcon = nil
+                gestureHUDLabel = nil
+                gestureHUDProgress = nil
+            }
+        }
+    }
+
+    private func gestureHUDView(icon: String, label: String, progress: Double) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                Text(label)
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+            }
+            .foregroundStyle(.white)
+
+            GeometryReader { barGeo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.22))
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: max(barGeo.size.width * progress, 4))
+                }
+            }
+            .frame(width: 140, height: 6)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
     }
 }
 

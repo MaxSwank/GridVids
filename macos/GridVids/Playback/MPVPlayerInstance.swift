@@ -330,6 +330,12 @@ final class MPVPlayerInstance: @unchecked Sendable {
         mpv_set_property_async(h, 0, "mute", MPV_FORMAT_FLAG, &flag)
     }
 
+    func setVolume(_ volume: Float) {
+        guard let h = rawHandle() else { return }
+        var vol = Double(min(max(volume, 0), 1)) * 100.0
+        mpv_set_property_async(h, 0, "volume", MPV_FORMAT_DOUBLE, &vol)
+    }
+
     func setRate(_ rate: Float) {
         guard let h = rawHandle() else { return }
         var speed = Double(rate)

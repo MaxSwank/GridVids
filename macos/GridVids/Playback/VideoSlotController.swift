@@ -113,9 +113,10 @@ final class VideoSlotController: Identifiable {
     }
 
     /// Atomically swaps a preloaded player into the visible tile and tears down the previous one.
-    func commit(_ staged: StagedSlotPlayback, isMuted: Bool, rate: Float = 1.0, shouldPlay: Bool) {
+    func commit(_ staged: StagedSlotPlayback, isMuted: Bool, volume: Float = 1.0, rate: Float = 1.0, shouldPlay: Bool) {
         staged.markCommitted()
         staged.player.setMuted(isMuted)
+        staged.player.setVolume(volume)
         staged.player.setRate(rate)
 
         let oldPlayer = activePlayer
@@ -138,6 +139,10 @@ final class VideoSlotController: Identifiable {
 
     func setMuted(_ muted: Bool) {
         activePlayer?.setMuted(muted)
+    }
+
+    func setVolume(_ volume: Float) {
+        activePlayer?.setVolume(volume)
     }
 
     func setPlaybackRate(_ rate: Float, isPlaying: Bool) {

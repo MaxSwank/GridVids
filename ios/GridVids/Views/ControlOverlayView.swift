@@ -6,6 +6,7 @@ struct ControlOverlayView: View {
     let onPickPhotoAlbum: () -> Void
     let onPickGoogleDrive: () -> Void
     let onPickSMB: () -> Void
+    let onOpenSettings: () -> Void
     let onUserInteraction: () -> Void
 
     var body: some View {
@@ -111,6 +112,17 @@ struct ControlOverlayView: View {
                         engine.isSloMoEnabled ? AnyShapeStyle(Color.white) : AnyShapeStyle(.ultraThinMaterial),
                         in: Capsule()
                     )
+                }
+
+                Button {
+                    onUserInteraction()
+                    onOpenSettings()
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(9)
+                        .background(.ultraThinMaterial, in: Circle())
                 }
             }
             .padding(.horizontal, 12)

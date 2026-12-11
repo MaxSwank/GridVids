@@ -90,6 +90,20 @@ enum ScrollDirection: String, CaseIterable, Codable, Sendable {
     }
 }
 
+enum VerticalSwipeGestureMode: String, CaseIterable, Codable, Sendable {
+    case off
+    case scrollSpeed
+    case volume
+
+    var label: String {
+        switch self {
+        case .off: return "Off"
+        case .scrollSpeed: return "Scroll Speed"
+        case .volume: return "Volume Control"
+        }
+    }
+}
+
 final class SettingsStore {
     static let swapIntervalOptions: [Double] = [0, 2, 3, 5, 8, 10, 15]
     static let defaultSwapInterval: Double = 10.0
@@ -118,6 +132,9 @@ final class SettingsStore {
         static let isFitModeEnabled = "gridvids.isFitModeEnabled"
         static let isStackModeEnabled = "gridvids.isStackModeEnabled"
         static let stackDelaySeconds = "gridvids.stackDelaySeconds"
+        static let leftSwipeGestureMode = "gridvids.verticalSwipeGestureMode"
+        static let rightSwipeGestureMode = "gridvids.rightSwipeGestureMode"
+        static let isPinchToZoomEnabled = "gridvids.isPinchToZoomEnabled"
     }
 
     private let defaults: UserDefaults
@@ -263,6 +280,41 @@ final class SettingsStore {
         set {
             let clamped = min(max(newValue, 0.5), 10.0)
             defaults.set(clamped, forKey: Keys.stackDelaySeconds)
+        }
+    }
+
+    var leftSwipeGestureMode: VerticalSwipeGestureMode {
+        get {
+            guard let raw = defaults.string(forKey: Keys.leftSwipeGestureMode),
+                  let mode = VerticalSwipeGestureMode(rawValue: raw) else {
+                return .scrollSpeed
+            }
+            return mode
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.leftSwipeGestureMode)
+        }
+    }
+
+    var rightSwipeGestureMode: VerticalSwipeGestureMode {
+        get {
+            guard let raw = defaults.string(forKey: Keys.rightSwipeGestureMode),
+                  let mode = VerticalSwipeGestureMode(rawValue: raw) else {
+                return .volume
+            }
+            return mode
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.rightSwipeGestureMode)
+        }
+    }
+
+    var isPinchToZoomEnabled: Bool {
+        get {
+            defaults.bool(forKey: Keys.isPinchToZoomEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.isPinchToZoomEnabled)
         }
     }
 }

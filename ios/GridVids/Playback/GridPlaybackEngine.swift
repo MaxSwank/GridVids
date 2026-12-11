@@ -40,11 +40,15 @@ final class GridPlaybackEngine {
     private(set) var isScanning: Bool = false
     private(set) var isPreparingGrid: Bool = false
     private(set) var isMuted: Bool
+    private(set) var volume: Float = 0.8
     private(set) var isSloMoEnabled: Bool
     private(set) var isFitModeEnabled: Bool
     private(set) var isStackModeEnabled: Bool
     private(set) var stackDelaySeconds: Double
     private(set) var swapIntervalSeconds: Double
+    private(set) var leftSwipeGestureMode: VerticalSwipeGestureMode
+    private(set) var rightSwipeGestureMode: VerticalSwipeGestureMode
+    private(set) var isPinchToZoomEnabled: Bool
     private(set) var statusMessage: String?
 
     var playbackRate: Float {
@@ -154,6 +158,9 @@ final class GridPlaybackEngine {
         self.isStackModeEnabled = settings.isStackModeEnabled
         self.stackDelaySeconds = settings.stackDelaySeconds
         self.swapIntervalSeconds = settings.swapIntervalSeconds
+        self.leftSwipeGestureMode = settings.leftSwipeGestureMode
+        self.rightSwipeGestureMode = settings.rightSwipeGestureMode
+        self.isPinchToZoomEnabled = settings.isPinchToZoomEnabled
         self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, extraStrips: 1, direction: initialDirection)
 
         configureAudioSession()
@@ -503,7 +510,7 @@ final class GridPlaybackEngine {
             for slotIndex in 0..<self.slots.count {
                 if let staged = prepared[slotIndex] {
                     self.library.markPlayed(staged.item.id)
-                    self.slots[slotIndex].commit(staged, isMuted: self.isMuted, rate: self.playbackRate, shouldPlay: false)
+                    self.slots[slotIndex].commit(staged, isMuted: self.isMuted, volume: self.volume, rate: self.playbackRate, shouldPlay: false)
                 }
             }
 
@@ -571,9 +578,55 @@ final class GridPlaybackEngine {
     func toggleMute() {
         isMuted.toggle()
         settings.isMuted = isMuted
+        if !isMuted && volume <= 0.01 {
+            volume = 0.5
+        }
         configureAudioSession()
-        slots.forEach { $0.setMuted(isMuted) }
-        stackOwnedPlaybacks.forEach { $0.player.isMuted = isMuted }
+        slots.forEach {
+            $0.setMuted(isMuted)
+            $0.setVolume(volume)
+        }
+        stackOwnedPlaybacks.forEach {
+            $0.player.isMuted = isMuted
+            $0.player.volume = volume
+        }
+    }
+
+    func setVolume(_ newVolume: Float) {
+        let clamped = min(max(newVolume, 0), 1)
+        volume = clamped
+        let shouldBeMuted = clamped <= 0.005
+        if isMuted != shouldBeMuted {
+            isMuted = shouldBeMuted
+            settings.isMuted = isMuted
+            configureAudioSession()
+        }
+        slots.forEach {
+            $0.setMuted(isMuted)
+            $0.setVolume(clamped)
+        }
+        stackOwnedPlaybacks.forEach {
+            $0.player.isMuted = isMuted
+            $0.player.volume = clamped
+        }
+    }
+
+    func setLeftSwipeGestureMode(_ mode: VerticalSwipeGestureMode) {
+        guard mode != leftSwipeGestureMode else { return }
+        leftSwipeGestureMode = mode
+        settings.leftSwipeGestureMode = mode
+    }
+
+    func setRightSwipeGestureMode(_ mode: VerticalSwipeGestureMode) {
+        guard mode != rightSwipeGestureMode else { return }
+        rightSwipeGestureMode = mode
+        settings.rightSwipeGestureMode = mode
+    }
+
+    func setPinchToZoomEnabled(_ enabled: Bool) {
+        guard enabled != isPinchToZoomEnabled else { return }
+        isPinchToZoomEnabled = enabled
+        settings.isPinchToZoomEnabled = enabled
     }
 
     func toggleSloMo() {
@@ -641,7 +694,7 @@ final class GridPlaybackEngine {
             preloadedTargetSlot = nil
             manualSwapTasks[index]?.cancel()
             manualSwapTasks[index] = nil
-            slots[index].commit(ready, isMuted: isMuted, rate: playbackRate, shouldPlay: isPlaying)
+            slots[index].commit(ready, isMuted: isMuted, volume: volume, rate: playbackRate, shouldPlay: isPlaying)
             if isPlaying {
                 beginPreloadingNextSwap()
             }
@@ -695,7 +748,7 @@ final class GridPlaybackEngine {
             self.manualSwapTasks[index] = nil
 
             if let stagedResult {
-                self.slots[index].commit(stagedResult, isMuted: self.isMuted, rate: self.playbackRate, shouldPlay: self.isPlaying)
+                self.slots[index].commit(stagedResult, isMuted: self.isMuted, volume: self.volume, rate: self.playbackRate, shouldPlay: self.isPlaying)
             }
         }
     }
@@ -1101,7 +1154,7 @@ final class GridPlaybackEngine {
             let slotIndex = startSlot + itemIdx
             if slotIndex < slots.count {
                 library.markPlayed(staged.item.id)
-                slots[slotIndex].commit(staged, isMuted: isMuted, rate: playbackRate, shouldPlay: isPlaying)
+                slots[slotIndex].commit(staged, isMuted: isMuted, volume: volume, rate: playbackRate, shouldPlay: isPlaying)
             } else {
                 staged.discard()
             }
@@ -1233,7 +1286,7 @@ final class GridPlaybackEngine {
             self.scrollRowRecycleTasks[rowIndex] = nil
 
             for (slotIndex, staged) in prepared where slotIndex < self.slots.count {
-                self.slots[slotIndex].commit(staged, isMuted: self.isMuted, rate: self.playbackRate, shouldPlay: self.isPlaying)
+                self.slots[slotIndex].commit(staged, isMuted: self.isMuted, volume: self.volume, rate: self.playbackRate, shouldPlay: self.isPlaying)
             }
             if self.preloadedScrollStrip == nil && self.scrollStripPreloadTask == nil {
                 self.beginPreloadingNextScrollStrip()
@@ -1350,7 +1403,7 @@ final class GridPlaybackEngine {
         preloadedTargetSlot = nil
 
         if let staged {
-            slots[targetIndex].commit(staged, isMuted: isMuted, rate: playbackRate, shouldPlay: true)
+            slots[targetIndex].commit(staged, isMuted: isMuted, volume: volume, rate: playbackRate, shouldPlay: true)
             swapsCompletedInCycle += 1
 
             // If Auto Grid Swap is enabled and every tile in the current grid has been replaced,
@@ -1516,6 +1569,7 @@ final class GridPlaybackEngine {
             for (slotIndex, staged) in preparedBySlot where slotIndex < slots.count {
                 let obs = staged.takeEndObserver()
                 staged.player.isMuted = isMuted
+                staged.player.volume = volume
                 staged.player.defaultRate = rate
                 library.markPlayed(staged.item.id)
                 stackOwnedPlaybacks.append((player: staged.player, observer: obs, itemID: staged.item.id))
@@ -1602,7 +1656,7 @@ final class GridPlaybackEngine {
         }
 
         for (slotIndex, staged) in prepared where slotIndex < slots.count {
-            slots[slotIndex].commit(staged, isMuted: isMuted, rate: playbackRate, shouldPlay: true)
+            slots[slotIndex].commit(staged, isMuted: isMuted, volume: volume, rate: playbackRate, shouldPlay: true)
         }
 
         // Brief buffer delay so refreshed base videos render their first frame before clearing overlays
