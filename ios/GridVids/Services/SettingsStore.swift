@@ -104,6 +104,18 @@ enum VerticalSwipeGestureMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+enum HorizontalSwipeGestureMode: String, CaseIterable, Codable, Sendable {
+    case scrub
+    case none
+
+    var label: String {
+        switch self {
+        case .scrub: return "Scrub"
+        case .none: return "None"
+        }
+    }
+}
+
 final class SettingsStore {
     static let swapIntervalOptions: [Double] = [0, 2, 3, 5, 8, 10, 15]
     static let defaultSwapInterval: Double = 10.0
@@ -134,6 +146,7 @@ final class SettingsStore {
         static let stackDelaySeconds = "gridvids.stackDelaySeconds"
         static let leftSwipeGestureMode = "gridvids.verticalSwipeGestureMode"
         static let rightSwipeGestureMode = "gridvids.rightSwipeGestureMode"
+        static let horizontalSwipeGestureMode = "gridvids.horizontalSwipeGestureMode"
         static let isPinchToZoomEnabled = "gridvids.isPinchToZoomEnabled"
     }
 
@@ -306,6 +319,19 @@ final class SettingsStore {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.rightSwipeGestureMode)
+        }
+    }
+
+    var horizontalSwipeGestureMode: HorizontalSwipeGestureMode {
+        get {
+            guard let raw = defaults.string(forKey: Keys.horizontalSwipeGestureMode),
+                  let mode = HorizontalSwipeGestureMode(rawValue: raw) else {
+                return .scrub
+            }
+            return mode
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.horizontalSwipeGestureMode)
         }
     }
 

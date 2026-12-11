@@ -207,6 +207,35 @@ final class VideoSlotController: Identifiable {
         activePlayer?.volume = min(max(volume, 0), 1)
     }
 
+    private func player(forQuadrant quadrant: Int?) -> AVPlayer? {
+        if let quadrant, let stackPlayer = stackPlayers[quadrant] {
+            return stackPlayer
+        }
+        return activePlayer
+    }
+
+    func currentTimeSeconds(forQuadrant quadrant: Int? = nil) -> Double {
+        guard let player = player(forQuadrant: quadrant) else { return 0 }
+        let seconds = CMTimeGetSeconds(player.currentTime())
+        return seconds.isFinite && seconds >= 0 ? seconds : 0
+    }
+
+    func durationSeconds(forQuadrant quadrant: Int? = nil) -> Double {
+        guard let duration = player(forQuadrant: quadrant)?.currentItem?.duration else { return 0 }
+        let seconds = CMTimeGetSeconds(duration)
+        return seconds.isFinite && seconds > 0 ? seconds : 0
+    }
+
+    func seek(toSeconds seconds: Double, exact: Bool = false, forQuadrant quadrant: Int? = nil) {
+        guard let player = player(forQuadrant: quadrant) else { return }
+        let dur = durationSeconds(forQuadrant: quadrant)
+        let maxTime = dur > 0.2 ? (dur - 0.1) : max(seconds, 0)
+        let clamped = min(max(seconds, 0), maxTime)
+        let target = CMTime(seconds: clamped, preferredTimescale: 600)
+        let tolerance = exact ? .zero : CMTime(seconds: 0.35, preferredTimescale: 600)
+        player.seek(to: target, toleranceBefore: tolerance, toleranceAfter: tolerance)
+    }
+
     func setPlaybackRate(_ rate: Float, isPlaying: Bool) {
         guard let player = activePlayer else { return }
         player.defaultRate = rate

@@ -16,6 +16,13 @@ struct ContentView: View {
 
     @State private var dragStartValue: Double?
     @State private var activeSwipeMode: VerticalSwipeGestureMode?
+    @State private var scrubSlotID: Int?
+    @State private var scrubQuadrant: Int?
+    @State private var scrubStartTime: Double = 0
+    @State private var scrubDuration: Double = 0
+    @State private var scrubLastTargetTime: Double = 0
+    @State private var lastScrubSeekTimestamp: CFTimeInterval = 0
+    @State private var viewportWidth: CGFloat = 390
     @State private var isPanningZoom = false
     @State private var zoomScale: CGFloat = 1.0
     @State private var zoomBaseScale: CGFloat = 1.0
@@ -49,7 +56,13 @@ struct ContentView: View {
                             tileHeight: tileHeight,
                             totalWidth: geo.size.width,
                             totalHeight: geo.size.height,
-                            onSingleTap: { toggleControls() }
+                            onSingleTap: { toggleControls() },
+                            onScrubChanged: { slot, quadrant, translation in
+                                handleTileScrubChanged(slot: slot, quadrant: quadrant, translation: translation)
+                            },
+                            onScrubEnded: { slot, quadrant in
+                                handleTileScrubEnded(slot: slot, quadrant: quadrant)
+                            }
                         )
                     } else if engine.isFitModeEnabled {
                         // Seamless native-aspect-ratio Fit grid: zero black bars or gaps,
@@ -86,9 +99,11 @@ struct ContentView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .onAppear {
+                    viewportWidth = geo.size.width
                     engine.updateViewportCellSize(width: tileWidth, height: tileHeight)
                 }
                 .onChange(of: geo.size) { _, newSize in
+                    viewportWidth = newSize.width
                     engine.updateViewportCellSize(
                         width: newSize.width / CGFloat(cols),
                         height: newSize.height / CGFloat(rows)
@@ -238,10 +253,17 @@ struct ContentView: View {
     }
 
     private func tileCell(index: Int, width: CGFloat, height: CGFloat) -> some View {
-        StackableTileView(
-            slot: engine.slots[index],
+        let slot = engine.slots[index]
+        return StackableTileView(
+            slot: slot,
             width: width,
-            height: height
+            height: height,
+            onScrubChanged: { quadrant, translation in
+                handleTileScrubChanged(slot: slot, quadrant: quadrant, translation: translation)
+            },
+            onScrubEnded: { quadrant in
+                handleTileScrubEnded(slot: slot, quadrant: quadrant)
+            }
         )
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
@@ -420,7 +442,7 @@ struct ContentView: View {
     private func leftSideVerticalDragGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard engine.videoCount > 0, engine.hasActivePlayback else {
+                guard engine.videoCount > 0, engine.hasActivePlayback, scrubSlotID == nil else {
                     return
                 }
 
@@ -500,6 +522,50 @@ struct ContentView: View {
             }
     }
 
+    private func handleTileScrubChanged(slot: VideoSlotController, quadrant: Int?, translation: CGSize) {
+        guard engine.videoCount > 0,
+              engine.hasActivePlayback,
+              engine.horizontalSwipeGestureMode == .scrub,
+              zoomScale <= 1.01,
+              activeSwipeMode == nil,
+              !isPanningZoom else {
+            return
+        }
+
+        if scrubSlotID == nil {
+            guard abs(translation.width) > abs(translation.height) * 1.15 else { return }
+            let duration = slot.durationSeconds(forQuadrant: quadrant)
+            guard duration > 0.5 else { return }
+            scrubSlotID = slot.id
+            scrubQuadrant = quadrant
+            scrubStartTime = slot.currentTimeSeconds(forQuadrant: quadrant)
+            scrubDuration = duration
+            scrubLastTargetTime = scrubStartTime
+            lastScrubSeekTimestamp = 0
+        }
+
+        guard scrubSlotID == slot.id, scrubQuadrant == quadrant else { return }
+
+        let duration = max(scrubDuration, 1.0)
+        let fullWidthSpan = duration <= 60.0 ? duration : min(max(duration * 0.25, 60.0), 180.0)
+        let deltaSeconds = Double(translation.width / max(viewportWidth, 300)) * fullWidthSpan
+        let targetTime = min(max(scrubStartTime + deltaSeconds, 0), max(duration - 0.1, 0))
+        scrubLastTargetTime = targetTime
+
+        let now = CACurrentMediaTime()
+        if now - lastScrubSeekTimestamp >= 0.07 {
+            lastScrubSeekTimestamp = now
+            slot.seek(toSeconds: targetTime, exact: false, forQuadrant: quadrant)
+        }
+    }
+
+    private func handleTileScrubEnded(slot: VideoSlotController, quadrant: Int?) {
+        guard scrubSlotID == slot.id, scrubQuadrant == quadrant else { return }
+        slot.seek(toSeconds: scrubLastTargetTime, exact: true, forQuadrant: quadrant)
+        scrubSlotID = nil
+        scrubQuadrant = nil
+    }
+
     private func showGestureHUD(icon: String, label: String, progress: Double) {
         hudHideTask?.cancel()
         gestureHUDIcon = icon
@@ -558,6 +624,8 @@ private struct ScrollingWallGridView: View {
     let totalWidth: CGFloat
     let totalHeight: CGFloat
     let onSingleTap: () -> Void
+    let onScrubChanged: (VideoSlotController, Int?, CGSize) -> Void
+    let onScrubEnded: (VideoSlotController, Int?) -> Void
 
     var body: some View {
         let stripCount = engine.activeStripCount
@@ -583,7 +651,14 @@ private struct ScrollingWallGridView: View {
                         ForEach(0..<perStrip, id: \.self) { itemIdx in
                             let index = strip * perStrip + itemIdx
                             if index < engine.slots.count {
-                                StackableTileView(slot: engine.slots[index], width: effectiveColWidth, height: effectiveTileHeight)
+                                let slot = engine.slots[index]
+                                StackableTileView(
+                                    slot: slot,
+                                    width: effectiveColWidth,
+                                    height: effectiveTileHeight,
+                                    onScrubChanged: { onScrubChanged(slot, $0, $1) },
+                                    onScrubEnded: { onScrubEnded(slot, $0) }
+                                )
                                     .contentShape(Rectangle())
                                     .onTapGesture(count: 2) {
                                         engine.swapSlotImmediately(at: index)
@@ -620,7 +695,14 @@ private struct ScrollingWallGridView: View {
                                 ForEach(0..<perStrip, id: \.self) { col in
                                     let index = row * perStrip + col
                                     if index < engine.slots.count {
-                                        StackableTileView(slot: engine.slots[index], width: naturalWidths[col] * scale, height: effectiveRowHeight * scale)
+                                        let slot = engine.slots[index]
+                                        StackableTileView(
+                                            slot: slot,
+                                            width: naturalWidths[col] * scale,
+                                            height: effectiveRowHeight * scale,
+                                            onScrubChanged: { onScrubChanged(slot, $0, $1) },
+                                            onScrubEnded: { onScrubEnded(slot, $0) }
+                                        )
                                             .contentShape(Rectangle())
                                             .onTapGesture(count: 2) {
                                                 engine.swapSlotImmediately(at: index)
@@ -639,7 +721,14 @@ private struct ScrollingWallGridView: View {
                                 ForEach(0..<perStrip, id: \.self) { col in
                                     let index = row * perStrip + col
                                     if index < engine.slots.count {
-                                        StackableTileView(slot: engine.slots[index], width: tileWidth, height: tileHeight)
+                                        let slot = engine.slots[index]
+                                        StackableTileView(
+                                            slot: slot,
+                                            width: tileWidth,
+                                            height: tileHeight,
+                                            onScrubChanged: { onScrubChanged(slot, $0, $1) },
+                                            onScrubEnded: { onScrubEnded(slot, $0) }
+                                        )
                                             .contentShape(Rectangle())
                                             .onTapGesture(count: 2) {
                                                 engine.swapSlotImmediately(at: index)
@@ -666,6 +755,8 @@ private struct StackableTileView: View {
     let slot: VideoSlotController
     let width: CGFloat
     let height: CGFloat
+    let onScrubChanged: (Int?, CGSize) -> Void
+    let onScrubEnded: (Int?) -> Void
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -674,6 +765,8 @@ private struct StackableTileView: View {
                 videoGravity: .resizeAspectFill
             )
             .frame(width: width, height: height)
+            .contentShape(Rectangle())
+            .simultaneousGesture(scrubGesture(forQuadrant: nil))
 
             if !slot.stackPlayers.isEmpty {
                 let quadW = width / 2.0
@@ -683,29 +776,47 @@ private struct StackableTileView: View {
                     VideoTileView(player: tl, videoGravity: .resizeAspectFill, hideUntilReady: true)
                         .frame(width: quadW, height: quadH)
                         .clipped()
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(scrubGesture(forQuadrant: 0))
                         .offset(x: 0, y: 0)
                 }
                 if let tr = slot.stackPlayers[1] {
                     VideoTileView(player: tr, videoGravity: .resizeAspectFill, hideUntilReady: true)
                         .frame(width: quadW, height: quadH)
                         .clipped()
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(scrubGesture(forQuadrant: 1))
                         .offset(x: quadW, y: 0)
                 }
                 if let br = slot.stackPlayers[2] {
                     VideoTileView(player: br, videoGravity: .resizeAspectFill, hideUntilReady: true)
                         .frame(width: quadW, height: quadH)
                         .clipped()
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(scrubGesture(forQuadrant: 2))
                         .offset(x: quadW, y: quadH)
                 }
                 if let bl = slot.stackPlayers[3] {
                     VideoTileView(player: bl, videoGravity: .resizeAspectFill, hideUntilReady: true)
                         .frame(width: quadW, height: quadH)
                         .clipped()
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(scrubGesture(forQuadrant: 3))
                         .offset(x: 0, y: quadH)
                 }
             }
         }
         .frame(width: width, height: height)
         .clipped()
+    }
+
+    private func scrubGesture(forQuadrant quadrant: Int?) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { value in
+                onScrubChanged(quadrant, value.translation)
+            }
+            .onEnded { _ in
+                onScrubEnded(quadrant)
+            }
     }
 }

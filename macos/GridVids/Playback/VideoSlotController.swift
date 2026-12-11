@@ -145,6 +145,25 @@ final class VideoSlotController: Identifiable {
         activePlayer?.setVolume(volume)
     }
 
+    private func player(forQuadrant quadrant: Int?) -> MPVPlayerInstance? {
+        if let quadrant, let stackPlayer = stackPlayers[quadrant] {
+            return stackPlayer
+        }
+        return activePlayer
+    }
+
+    func currentTimeSeconds(forQuadrant quadrant: Int? = nil) -> Double {
+        player(forQuadrant: quadrant)?.currentTimeSeconds ?? 0
+    }
+
+    func durationSeconds(forQuadrant quadrant: Int? = nil) -> Double {
+        player(forQuadrant: quadrant)?.durationSeconds ?? 0
+    }
+
+    func seek(toSeconds seconds: Double, exact: Bool = false, forQuadrant quadrant: Int? = nil) {
+        player(forQuadrant: quadrant)?.seek(toSeconds: seconds, exact: exact)
+    }
+
     func setPlaybackRate(_ rate: Float, isPlaying: Bool) {
         activePlayer?.setRate(rate)
         if isPlaying {

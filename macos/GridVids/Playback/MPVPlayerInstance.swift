@@ -342,6 +342,31 @@ final class MPVPlayerInstance: @unchecked Sendable {
         mpv_set_property_async(h, 0, "speed", MPV_FORMAT_DOUBLE, &speed)
     }
 
+    var currentTimeSeconds: Double {
+        guard let h = rawHandle() else { return 0 }
+        var pos: Double = 0
+        if mpv_get_property(h, "time-pos", MPV_FORMAT_DOUBLE, &pos) >= 0, pos.isFinite, pos >= 0 {
+            return pos
+        }
+        return 0
+    }
+
+    func seek(toSeconds seconds: Double, exact: Bool = false) {
+        guard let h = rawHandle() else { return }
+        let maxTime = durationSeconds > 0.2 ? (durationSeconds - 0.1) : max(seconds, 0)
+        let clamped = min(max(seconds, 0), maxTime)
+        let posStr = String(format: "%.2f", clamped)
+        let mode = exact ? "absolute" : "absolute+keyframes"
+        posStr.withCString { posPtr in
+            "seek".withCString { seekPtr in
+                mode.withCString { modePtr in
+                    var args: [UnsafePointer<CChar>?] = [seekPtr, posPtr, modePtr, nil]
+                    _ = mpv_command_async(h, 0, &args)
+                }
+            }
+        }
+    }
+
     /// Safely frees `mpv_render_context` BEFORE calling `mpv_terminate_destroy` on the render queue,
     /// guaranteeing zero race conditions and zero UI thread stalls.
     func destroy() {

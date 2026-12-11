@@ -38,6 +38,21 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Swipe Side to Side", selection: Binding(
+                        get: { engine.horizontalSwipeGestureMode },
+                        set: { engine.setHorizontalSwipeGestureMode($0) }
+                    )) {
+                        ForEach(HorizontalSwipeGestureMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                } header: {
+                    Text("Gestures — Side to Side")
+                } footer: {
+                    Text("Slide left or right on any video tile to scrub that video forward or backward.")
+                }
+
+                Section {
                     Toggle("Pinch to Zoom", isOn: Binding(
                         get: { engine.isPinchToZoomEnabled },
                         set: { engine.setPinchToZoomEnabled($0) }
