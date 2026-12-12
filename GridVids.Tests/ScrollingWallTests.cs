@@ -456,9 +456,9 @@ namespace GridVids.Tests
         [Fact]
         public void Test_LongPressZoom_CapsAtVideoResolution_AndExpandsTowardScreenCenter()
         {
-            // 1. Video 2688x1509 on a large 3840x2160 container:
+            // 1. Video 2688x1509 on a large 3840x2160 container (90% max = 3456x1944, 5% pad = 192x108):
             //    Zoom width must NOT exceed 2688 and height must NOT exceed 1509 (not full screen).
-            //    Top-left tile (0, 0, 640, 360) must zoom DOWN & RIGHT toward center.
+            //    Top-left tile (0, 0, 640, 360) zooms DOWN & RIGHT toward center with 5% screen padding.
             var topLeft = MainViewModel.CalculateZoomRect(
                 srcX: 0, srcY: 0, srcW: 640, srcH: 360,
                 containerW: 3840, containerH: 2160,
@@ -467,10 +467,10 @@ namespace GridVids.Tests
 
             Assert.Equal(2688, topLeft.W);
             Assert.Equal(1509, topLeft.H);
-            Assert.Equal(0, topLeft.X);
-            Assert.Equal(0, topLeft.Y);
+            Assert.Equal(192, topLeft.X);
+            Assert.Equal(108, topLeft.Y);
 
-            // 2. Bottom-right tile (3200, 1800, 640, 360) must zoom UP & LEFT toward center.
+            // 2. Bottom-right tile (3200, 1800, 640, 360) zooms UP & LEFT toward center with 5% padding.
             var bottomRight = MainViewModel.CalculateZoomRect(
                 srcX: 3200, srcY: 1800, srcW: 640, srcH: 360,
                 containerW: 3840, containerH: 2160,
@@ -479,21 +479,21 @@ namespace GridVids.Tests
 
             Assert.Equal(2688, bottomRight.W);
             Assert.Equal(1509, bottomRight.H);
-            Assert.Equal(3840 - 2688, bottomRight.X);
-            Assert.Equal(2160 - 1509, bottomRight.Y);
+            Assert.Equal(3840 - 192 - 2688, bottomRight.X);
+            Assert.Equal(2160 - 108 - 1509, bottomRight.Y);
 
-            // 3. Video 2688x1509 on a shorter 5120x1440 container:
-            //    Scales down proportionally to fit container height (1440) while width stays <= 2688.
+            // 3. Video 2688x1509 on a 5120x1440 screen:
+            //    Height is capped at 90% of 1440 = 1296 (10% smaller than screen height) with 72px top/bottom padding.
             var ultrawide = MainViewModel.CalculateZoomRect(
-                srcX: 100, srcY: 0, srcW: 640, srcH: 360,
+                srcX: 300, srcY: 0, srcW: 640, srcH: 360,
                 containerW: 5120, containerH: 1440,
                 videoWidth: 2688, videoHeight: 1509,
                 renderScaling: 1.0);
 
             Assert.True(ultrawide.W <= 2688);
-            Assert.Equal(1440, ultrawide.H);
-            Assert.Equal(100, ultrawide.X);
-            Assert.Equal(0, ultrawide.Y);
+            Assert.Equal(1296, ultrawide.H);
+            Assert.Equal(300, ultrawide.X);
+            Assert.Equal(72, ultrawide.Y);
         }
 
         [Fact]

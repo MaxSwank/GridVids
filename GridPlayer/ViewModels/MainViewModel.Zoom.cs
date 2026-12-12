@@ -46,8 +46,11 @@ namespace GridVids.ViewModels
             double nativeW = videoWidth > 0 ? videoWidth / safeScale : safeContW * 0.75;
             double nativeH = videoHeight > 0 ? videoHeight / safeScale : nativeW * (safeSrcH / safeSrcW);
 
-            // Never exceed the video's native resolution (1.0x) and fit inside the container without cropping
-            double fitScale = Math.Min(1.0, Math.Min(safeContW / nativeW, safeContH / nativeH));
+            // Cap zoom at both the video's native resolution (1.0x) and 90% of the container
+            // so there is always ~10% total padding (5% per side) around the zoomed video.
+            double maxZoomW = safeContW * 0.90;
+            double maxZoomH = safeContH * 0.90;
+            double fitScale = Math.Min(1.0, Math.Min(maxZoomW / nativeW, maxZoomH / nativeH));
             double targetW = Math.Max(safeSrcW, Math.Round(nativeW * fitScale));
             double targetH = Math.Max(safeSrcH, Math.Round(nativeH * fitScale));
 
@@ -101,8 +104,11 @@ namespace GridVids.ViewModels
                 targetY = (srcY + safeSrcH) - targetH;
             }
 
-            targetX = Math.Clamp(Math.Round(targetX), 0.0, Math.Max(0.0, safeContW - targetW));
-            targetY = Math.Clamp(Math.Round(targetY), 0.0, Math.Max(0.0, safeContH - targetH));
+            double padX = Math.Min(Math.Round(safeContW * 0.05), Math.Max(0.0, (safeContW - targetW) / 2.0));
+            double padY = Math.Min(Math.Round(safeContH * 0.05), Math.Max(0.0, (safeContH - targetH) / 2.0));
+
+            targetX = Math.Clamp(Math.Round(targetX), padX, Math.Max(padX, safeContW - padX - targetW));
+            targetY = Math.Clamp(Math.Round(targetY), padY, Math.Max(padY, safeContH - padY - targetH));
 
             return (targetX, targetY, Math.Round(targetW), Math.Round(targetH));
         }
