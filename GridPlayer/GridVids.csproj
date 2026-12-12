@@ -41,7 +41,7 @@
   </ItemGroup>
 
   <!-- Auto-download binaries at build time if they are missing -->
-  <Target Name="EnsureBinaries" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT'">
+  <Target Name="EnsureBinaries" BeforeTargets="BeforeBuild" Condition="'$(OS)' == 'Windows_NT' and '$(CI)' != 'true'">
     <PropertyGroup>
       <BinDir>$(ProjectDir)Binaries\win-x64\</BinDir>
       <MpvPath>$(BinDir)mpv.exe</MpvPath>

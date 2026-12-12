@@ -42,6 +42,10 @@ jobs:
       - name: Publish Windows self-contained build
         shell: pwsh
         run: |
+          # Avoid recursive `dotnet run --setup` in BeforeBuild on clean CI checkouts
+          $csproj = "GridPlayer\GridVids.csproj"
+          (Get-Content $csproj -Raw) -replace 'BeforeTargets="BeforeBuild"', 'BeforeTargets="DisabledBeforeBuild"' | Set-Content $csproj -NoNewline
+
           dotnet publish GridPlayer/GridVids.csproj `
             -c Release `
             -r win-x64 `
