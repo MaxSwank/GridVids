@@ -51,6 +51,12 @@ namespace GridVids.ViewModels
                 StackSlots.Clear();
                 _playbackService.Stop(slotsToStop);
             }
+
+            // Ensure any base grid slots paused while covered by 4 quadrants resume playback
+            foreach (var baseSlot in VideoSlots)
+            {
+                baseSlot.SetProperty("pause", false);
+            }
         }
 
         private void BringVisibleStackSlotsToTop()
@@ -315,6 +321,15 @@ namespace GridVids.ViewModels
                         {
                             s.IsCollageVisible = true;
                             GridVids.Interop.Win32Interop.BringToTop(s.WindowHandle);
+                        }
+                    }
+
+                    // Once all 4 quadrants cover the static base grid, pause the hidden base slots to free GPU/CPU
+                    if (quadIndex == 3 && !IsScrollEnabled)
+                    {
+                        foreach (var baseSlot in VideoSlots)
+                        {
+                            baseSlot.SetProperty("pause", true);
                         }
                     }
                 }

@@ -170,18 +170,20 @@ namespace GridVids.Services
             if (isLowRes)
             {
                 // Ultra-lightweight settings for small stacked quadrant overlays:
+                // - Force vo=gpu + gpu-dumb-mode=yes (bypasses heavier gpu-next/libplacebo pipeline)
                 // - Offload decode from GPU VCN (hwdec=no) so main scrolling videos get 100% of hardware decode
-                // - Software decoder honors skipframe=nonref + skiploopfilter=all (skips B-frames & deblocking)
-                // - gpu-dumb-mode + sync-interval=0 minimizes DWM/GPU swapchain overhead
+                // - Disable AV1 film-grain synthesis (apply_grain=0) and skip non-ref frames + loop filtering
                 args.AddRange(new[]
                 {
-                    "--hwdec=no",
+                    "--vo=gpu",
+                    "--gpu-context=d3d11",
                     "--gpu-dumb-mode=yes",
+                    "--hwdec=no",
                     "--d3d11-sync-interval=0",
-                    "--vd-lavc-threads=2",
+                    "--vd-lavc-threads=1",
                     "--vd-lavc-skiploopfilter=all",
                     "--vd-lavc-skipframe=nonref",
-                    "--vf=fps=15",
+                    "--vd-lavc-o=apply_grain=0",
                     "--framedrop=decoder+vo",
                     "--video-sync=desync",
                     "--hr-seek=no",
