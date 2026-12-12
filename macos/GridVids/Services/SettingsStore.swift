@@ -116,6 +116,18 @@ enum HorizontalSwipeGestureMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+enum LongPressGestureMode: String, CaseIterable, Codable, Sendable {
+    case zoomFullScreen
+    case none
+
+    var label: String {
+        switch self {
+        case .zoomFullScreen: return "Zoom to Full Screen"
+        case .none: return "None"
+        }
+    }
+}
+
 final class SettingsStore {
     static let swapIntervalOptions: [Double] = [0, 2, 3, 5, 8, 10, 15]
     static let defaultSwapInterval: Double = 10.0
@@ -147,6 +159,7 @@ final class SettingsStore {
         static let leftSwipeGestureMode = "gridvids.verticalSwipeGestureMode"
         static let rightSwipeGestureMode = "gridvids.rightSwipeGestureMode"
         static let horizontalSwipeGestureMode = "gridvids.horizontalSwipeGestureMode"
+        static let longPressGestureMode = "gridvids.longPressGestureMode"
         static let isPinchToZoomEnabled = "gridvids.isPinchToZoomEnabled"
     }
 
@@ -332,6 +345,19 @@ final class SettingsStore {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.horizontalSwipeGestureMode)
+        }
+    }
+
+    var longPressGestureMode: LongPressGestureMode {
+        get {
+            guard let raw = defaults.string(forKey: Keys.longPressGestureMode),
+                  let mode = LongPressGestureMode(rawValue: raw) else {
+                return .zoomFullScreen
+            }
+            return mode
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.longPressGestureMode)
         }
     }
 

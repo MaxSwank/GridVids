@@ -25,7 +25,7 @@ final class MPVPlayerInstance: @unchecked Sendable {
     private(set) var latestFrame: CGImage?
     private(set) var hasVideoFrame = false
 
-    private var frameHandler: ((CGImage) -> Void)?
+    private var frameHandlers: [UUID: (CGImage) -> Void] = [:]
 
     let urlString: String
     private(set) var aspectRatio: CGFloat = 16.0 / 9.0
@@ -100,9 +100,13 @@ final class MPVPlayerInstance: @unchecked Sendable {
         return isDestroyed ? nil : handle
     }
 
-    func setFrameHandler(_ handler: ((CGImage) -> Void)?) {
+    func setFrameHandler(id: UUID, _ handler: ((CGImage) -> Void)?) {
         stateLock.lock()
-        frameHandler = handler
+        if let handler {
+            frameHandlers[id] = handler
+        } else {
+            frameHandlers.removeValue(forKey: id)
+        }
         let cached = latestFrame
         stateLock.unlock()
 
@@ -302,12 +306,14 @@ final class MPVPlayerInstance: @unchecked Sendable {
         }
         latestFrame = cgImage
         hasVideoFrame = true
-        let handler = frameHandler
+        let handlers = Array(frameHandlers.values)
         stateLock.unlock()
 
-        if let handler {
+        if !handlers.isEmpty {
             DispatchQueue.main.async {
-                handler(cgImage)
+                for handler in handlers {
+                    handler(cgImage)
+                }
             }
         }
     }
@@ -380,7 +386,7 @@ final class MPVPlayerInstance: @unchecked Sendable {
         let rCtx = renderContext
         handle = nil
         renderContext = nil
-        frameHandler = nil
+        frameHandlers.removeAll()
         latestFrame = nil
         stateLock.unlock()
 

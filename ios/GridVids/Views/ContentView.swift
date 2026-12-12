@@ -24,6 +24,9 @@ struct ContentView: View {
     @State private var lastScrubSeekTimestamp: CFTimeInterval = 0
     @State private var viewportWidth: CGFloat = 390
     @State private var isPanningZoom = false
+    @State private var focusedVideo: FocusedVideoState?
+    @State private var isFocusedVideoExpanded = false
+    @State private var focusDismissTask: Task<Void, Never>?
     @State private var zoomScale: CGFloat = 1.0
     @State private var zoomBaseScale: CGFloat = 1.0
     @State private var zoomOffset: CGSize = .zero
@@ -46,73 +49,108 @@ struct ContentView: View {
                 let tileWidth = geo.size.width / CGFloat(cols)
                 let tileHeight = geo.size.height / CGFloat(rows)
 
-                Group {
-                    if engine.isScrollModeEnabled {
-                        ScrollingWallGridView(
-                            engine: engine,
-                            scrollState: engine.scrollState,
-                            cols: cols,
-                            tileWidth: tileWidth,
-                            tileHeight: tileHeight,
-                            totalWidth: geo.size.width,
-                            totalHeight: geo.size.height,
-                            onSingleTap: { toggleControls() },
-                            onScrubChanged: { slot, quadrant, translation in
-                                handleTileScrubChanged(slot: slot, quadrant: quadrant, translation: translation)
-                            },
-                            onScrubEnded: { slot, quadrant in
-                                handleTileScrubEnded(slot: slot, quadrant: quadrant)
+                ZStack {
+                    Group {
+                        if engine.isScrollModeEnabled {
+                            ScrollingWallGridView(
+                                engine: engine,
+                                scrollState: engine.scrollState,
+                                cols: cols,
+                                tileWidth: tileWidth,
+                                tileHeight: tileHeight,
+                                totalWidth: geo.size.width,
+                                totalHeight: geo.size.height,
+                                onSingleTap: { toggleControls() },
+                                onScrubChanged: { slot, quadrant, translation in
+                                    handleTileScrubChanged(slot: slot, quadrant: quadrant, translation: translation)
+                                },
+                                onScrubEnded: { slot, quadrant in
+                                    handleTileScrubEnded(slot: slot, quadrant: quadrant)
+                                },
+                                onLongPressStart: { slot, quadrant, rect in
+                                    handleTileLongPressStart(slot: slot, quadrant: quadrant, originRect: rect)
+                                },
+                                onLongPressEnd: {
+                                    dismissFocusedVideo()
+                                }
+                            )
+                        } else if engine.isFitModeEnabled {
+                            // Seamless native-aspect-ratio Fit grid: zero black bars or gaps,
+                            // centered on screen and extending off-edge as needed
+                            VStack(spacing: 0) {
+                                ForEach(0..<rows, id: \.self) { row in
+                                    fitRowView(
+                                        startSlot: row * cols,
+                                        count: cols,
+                                        rowHeight: tileHeight,
+                                        viewportWidth: geo.size.width
+                                    )
+                                }
                             }
-                        )
-                    } else if engine.isFitModeEnabled {
-                        // Seamless native-aspect-ratio Fit grid: zero black bars or gaps,
-                        // centered on screen and extending off-edge as needed
-                        VStack(spacing: 0) {
-                            ForEach(0..<rows, id: \.self) { row in
-                                fitRowView(
-                                    startSlot: row * cols,
-                                    count: cols,
-                                    rowHeight: tileHeight,
-                                    viewportWidth: geo.size.width
-                                )
-                            }
-                        }
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
-                        .clipped()
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(0..<rows, id: \.self) { row in
-                                HStack(spacing: 0) {
-                                    ForEach(0..<cols, id: \.self) { col in
-                                        let index = row * cols + col
-                                        if index < engine.slots.count {
-                                            tileCell(index: index, width: tileWidth, height: tileHeight)
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
+                            .clipped()
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(0..<rows, id: \.self) { row in
+                                    HStack(spacing: 0) {
+                                        ForEach(0..<cols, id: \.self) { col in
+                                            let index = row * cols + col
+                                            if index < engine.slots.count {
+                                                tileCell(index: index, width: tileWidth, height: tileHeight)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    .scaleEffect(zoomScale)
+                    .offset(zoomOffset)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .onAppear {
+                        viewportWidth = geo.size.width
+                        engine.updateViewportCellSize(width: tileWidth, height: tileHeight)
+                    }
+                    .onChange(of: geo.size) { _, newSize in
+                        viewportWidth = newSize.width
+                        engine.updateViewportCellSize(
+                            width: newSize.width / CGFloat(cols),
+                            height: newSize.height / CGFloat(rows)
+                        )
+                        zoomOffset = clampedZoomOffset(zoomOffset, scale: zoomScale, in: newSize)
+                        panBaseOffset = zoomOffset
+                    }
+                    .simultaneousGesture(pinchToZoomGesture(in: geo.size))
+                    .simultaneousGesture(leftSideVerticalDragGesture(in: geo.size))
+
+                    // Full-screen long-press zoom overlay
+                    if let focused = focusedVideo,
+                       let player = focused.slot.player(forQuadrant: focused.quadrant) {
+                        ZStack {
+                            Color.black
+                                .opacity(isFocusedVideoExpanded ? 1.0 : 0.0)
+                                .ignoresSafeArea()
+
+                            VideoTileView(
+                                player: player,
+                                videoGravity: .resizeAspectFill
+                            )
+                            .frame(
+                                width: isFocusedVideoExpanded ? geo.size.width : max(focused.originRect.width, 1),
+                                height: isFocusedVideoExpanded ? geo.size.height : max(focused.originRect.height, 1)
+                            )
+                            .clipped()
+                            .position(
+                                x: isFocusedVideoExpanded ? geo.size.width / 2 : focused.originRect.midX,
+                                y: isFocusedVideoExpanded ? geo.size.height / 2 : focused.originRect.midY
+                            )
+                        }
+                        .allowsHitTesting(false)
+                        .zIndex(10)
+                    }
                 }
-                .scaleEffect(zoomScale)
-                .offset(zoomOffset)
-                .frame(width: geo.size.width, height: geo.size.height)
-                .clipped()
-                .onAppear {
-                    viewportWidth = geo.size.width
-                    engine.updateViewportCellSize(width: tileWidth, height: tileHeight)
-                }
-                .onChange(of: geo.size) { _, newSize in
-                    viewportWidth = newSize.width
-                    engine.updateViewportCellSize(
-                        width: newSize.width / CGFloat(cols),
-                        height: newSize.height / CGFloat(rows)
-                    )
-                    zoomOffset = clampedZoomOffset(zoomOffset, scale: zoomScale, in: newSize)
-                    panBaseOffset = zoomOffset
-                }
-                .simultaneousGesture(pinchToZoomGesture(in: geo.size))
-                .simultaneousGesture(leftSideVerticalDragGesture(in: geo.size))
+                .coordinateSpace(name: "gridCanvas")
             }
             .ignoresSafeArea()
 
@@ -258,20 +296,21 @@ struct ContentView: View {
             slot: slot,
             width: width,
             height: height,
+            onSingleTap: { toggleControls() },
+            onDoubleTap: { engine.swapSlotImmediately(at: index) },
             onScrubChanged: { quadrant, translation in
                 handleTileScrubChanged(slot: slot, quadrant: quadrant, translation: translation)
             },
             onScrubEnded: { quadrant in
                 handleTileScrubEnded(slot: slot, quadrant: quadrant)
+            },
+            onLongPressStart: { quadrant, rect in
+                handleTileLongPressStart(slot: slot, quadrant: quadrant, originRect: rect)
+            },
+            onLongPressEnd: {
+                dismissFocusedVideo()
             }
         )
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                engine.swapSlotImmediately(at: index)
-            }
-            .onTapGesture(count: 1) {
-                toggleControls()
-            }
     }
 
     private var emptyStateView: some View {
@@ -566,6 +605,40 @@ struct ContentView: View {
         scrubQuadrant = nil
     }
 
+    private func handleTileLongPressStart(slot: VideoSlotController, quadrant: Int?, originRect: CGRect) {
+        guard engine.videoCount > 0,
+              engine.hasActivePlayback,
+              engine.longPressGestureMode == .zoomFullScreen,
+              focusedVideo == nil,
+              slot.player(forQuadrant: quadrant) != nil else {
+            return
+        }
+        focusDismissTask?.cancel()
+        autoHideTask?.cancel()
+        showControls = false
+        focusedVideo = FocusedVideoState(slot: slot, quadrant: quadrant, originRect: originRect)
+        isFocusedVideoExpanded = false
+        DispatchQueue.main.async {
+            guard focusedVideo != nil else { return }
+            withAnimation(.easeInOut(duration: 1.0)) {
+                isFocusedVideoExpanded = true
+            }
+        }
+    }
+
+    private func dismissFocusedVideo() {
+        guard focusedVideo != nil else { return }
+        focusDismissTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) {
+            isFocusedVideoExpanded = false
+        }
+        focusDismissTask = Task {
+            try? await Task.sleep(for: .milliseconds(190))
+            guard !Task.isCancelled else { return }
+            focusedVideo = nil
+        }
+    }
+
     private func showGestureHUD(icon: String, label: String, progress: Double) {
         hudHideTask?.cancel()
         gestureHUDIcon = icon
@@ -626,6 +699,8 @@ private struct ScrollingWallGridView: View {
     let onSingleTap: () -> Void
     let onScrubChanged: (VideoSlotController, Int?, CGSize) -> Void
     let onScrubEnded: (VideoSlotController, Int?) -> Void
+    let onLongPressStart: (VideoSlotController, Int?, CGRect) -> Void
+    let onLongPressEnd: () -> Void
 
     var body: some View {
         let stripCount = engine.activeStripCount
@@ -656,16 +731,13 @@ private struct ScrollingWallGridView: View {
                                     slot: slot,
                                     width: effectiveColWidth,
                                     height: effectiveTileHeight,
+                                    onSingleTap: { onSingleTap() },
+                                    onDoubleTap: { engine.swapSlotImmediately(at: index) },
                                     onScrubChanged: { onScrubChanged(slot, $0, $1) },
-                                    onScrubEnded: { onScrubEnded(slot, $0) }
+                                    onScrubEnded: { onScrubEnded(slot, $0) },
+                                    onLongPressStart: { onLongPressStart(slot, $0, $1) },
+                                    onLongPressEnd: { onLongPressEnd() }
                                 )
-                                    .contentShape(Rectangle())
-                                    .onTapGesture(count: 2) {
-                                        engine.swapSlotImmediately(at: index)
-                                    }
-                                    .onTapGesture(count: 1) {
-                                        onSingleTap()
-                                    }
                             }
                         }
                     }
@@ -700,16 +772,13 @@ private struct ScrollingWallGridView: View {
                                             slot: slot,
                                             width: naturalWidths[col] * scale,
                                             height: effectiveRowHeight * scale,
+                                            onSingleTap: { onSingleTap() },
+                                            onDoubleTap: { engine.swapSlotImmediately(at: index) },
                                             onScrubChanged: { onScrubChanged(slot, $0, $1) },
-                                            onScrubEnded: { onScrubEnded(slot, $0) }
+                                            onScrubEnded: { onScrubEnded(slot, $0) },
+                                            onLongPressStart: { onLongPressStart(slot, $0, $1) },
+                                            onLongPressEnd: { onLongPressEnd() }
                                         )
-                                            .contentShape(Rectangle())
-                                            .onTapGesture(count: 2) {
-                                                engine.swapSlotImmediately(at: index)
-                                            }
-                                            .onTapGesture(count: 1) {
-                                                onSingleTap()
-                                            }
                                     }
                                 }
                             }
@@ -726,16 +795,13 @@ private struct ScrollingWallGridView: View {
                                             slot: slot,
                                             width: tileWidth,
                                             height: tileHeight,
+                                            onSingleTap: { onSingleTap() },
+                                            onDoubleTap: { engine.swapSlotImmediately(at: index) },
                                             onScrubChanged: { onScrubChanged(slot, $0, $1) },
-                                            onScrubEnded: { onScrubEnded(slot, $0) }
+                                            onScrubEnded: { onScrubEnded(slot, $0) },
+                                            onLongPressStart: { onLongPressStart(slot, $0, $1) },
+                                            onLongPressEnd: { onLongPressEnd() }
                                         )
-                                            .contentShape(Rectangle())
-                                            .onTapGesture(count: 2) {
-                                                engine.swapSlotImmediately(at: index)
-                                            }
-                                            .onTapGesture(count: 1) {
-                                                onSingleTap()
-                                            }
                                     }
                                 }
                             }
@@ -751,58 +817,57 @@ private struct ScrollingWallGridView: View {
     }
 }
 
+private struct FocusedVideoState {
+    let slot: VideoSlotController
+    let quadrant: Int?
+    let originRect: CGRect
+}
+
 private struct StackableTileView: View {
     let slot: VideoSlotController
     let width: CGFloat
     let height: CGFloat
+    let onSingleTap: () -> Void
+    let onDoubleTap: () -> Void
     let onScrubChanged: (Int?, CGSize) -> Void
     let onScrubEnded: (Int?) -> Void
+    let onLongPressStart: (Int?, CGRect) -> Void
+    let onLongPressEnd: () -> Void
+
+    @State private var isPressing = false
+    @State private var didStartDrag = false
+    @State private var didTriggerLongPress = false
+    @State private var longPressTask: Task<Void, Never>?
+    @State private var singleTapTask: Task<Void, Never>?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            VideoTileView(
-                player: slot.activePlayer,
-                videoGravity: .resizeAspectFill
-            )
+            GeometryReader { proxy in
+                VideoTileView(
+                    player: slot.activePlayer,
+                    videoGravity: .resizeAspectFill
+                )
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
+                .simultaneousGesture(tileInteractionGesture(forQuadrant: nil, proxy: proxy))
+            }
             .frame(width: width, height: height)
-            .contentShape(Rectangle())
-            .simultaneousGesture(scrubGesture(forQuadrant: nil))
 
             if !slot.stackPlayers.isEmpty {
                 let quadW = width / 2.0
                 let quadH = height / 2.0
 
                 if let tl = slot.stackPlayers[0] {
-                    VideoTileView(player: tl, videoGravity: .resizeAspectFill, hideUntilReady: true)
-                        .frame(width: quadW, height: quadH)
-                        .clipped()
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(scrubGesture(forQuadrant: 0))
-                        .offset(x: 0, y: 0)
+                    quadrantTile(player: tl, quadrant: 0, width: quadW, height: quadH, x: 0, y: 0)
                 }
                 if let tr = slot.stackPlayers[1] {
-                    VideoTileView(player: tr, videoGravity: .resizeAspectFill, hideUntilReady: true)
-                        .frame(width: quadW, height: quadH)
-                        .clipped()
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(scrubGesture(forQuadrant: 1))
-                        .offset(x: quadW, y: 0)
+                    quadrantTile(player: tr, quadrant: 1, width: quadW, height: quadH, x: quadW, y: 0)
                 }
                 if let br = slot.stackPlayers[2] {
-                    VideoTileView(player: br, videoGravity: .resizeAspectFill, hideUntilReady: true)
-                        .frame(width: quadW, height: quadH)
-                        .clipped()
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(scrubGesture(forQuadrant: 2))
-                        .offset(x: quadW, y: quadH)
+                    quadrantTile(player: br, quadrant: 2, width: quadW, height: quadH, x: quadW, y: quadH)
                 }
                 if let bl = slot.stackPlayers[3] {
-                    VideoTileView(player: bl, videoGravity: .resizeAspectFill, hideUntilReady: true)
-                        .frame(width: quadW, height: quadH)
-                        .clipped()
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(scrubGesture(forQuadrant: 3))
-                        .offset(x: 0, y: quadH)
+                    quadrantTile(player: bl, quadrant: 3, width: quadW, height: quadH, x: 0, y: quadH)
                 }
             }
         }
@@ -810,13 +875,77 @@ private struct StackableTileView: View {
         .clipped()
     }
 
-    private func scrubGesture(forQuadrant quadrant: Int?) -> some Gesture {
-        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+    private func quadrantTile(player: AVPlayer, quadrant: Int, width: CGFloat, height: CGFloat, x: CGFloat, y: CGFloat) -> some View {
+        GeometryReader { proxy in
+            VideoTileView(player: player, videoGravity: .resizeAspectFill, hideUntilReady: true)
+                .frame(width: width, height: height)
+                .clipped()
+                .contentShape(Rectangle())
+                .simultaneousGesture(tileInteractionGesture(forQuadrant: quadrant, proxy: proxy))
+        }
+        .frame(width: width, height: height)
+        .offset(x: x, y: y)
+    }
+
+    private func tileInteractionGesture(forQuadrant quadrant: Int?, proxy: GeometryProxy) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
-                onScrubChanged(quadrant, value.translation)
+                if !isPressing {
+                    isPressing = true
+                    didStartDrag = false
+                    didTriggerLongPress = false
+                    let originRect = proxy.frame(in: .named("gridCanvas"))
+                    longPressTask?.cancel()
+                    longPressTask = Task {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        guard !Task.isCancelled, isPressing, !didStartDrag else { return }
+                        didTriggerLongPress = true
+                        onLongPressStart(quadrant, originRect)
+                    }
+                }
+
+                let distance = hypot(value.translation.width, value.translation.height)
+                if distance >= 12 {
+                    if !didStartDrag {
+                        didStartDrag = true
+                        longPressTask?.cancel()
+                        longPressTask = nil
+                    }
+                    if !didTriggerLongPress {
+                        onScrubChanged(quadrant, value.translation)
+                    }
+                }
             }
-            .onEnded { _ in
-                onScrubEnded(quadrant)
+            .onEnded { value in
+                longPressTask?.cancel()
+                longPressTask = nil
+
+                let wasLongPress = didTriggerLongPress
+                let wasDrag = didStartDrag
+                let distance = hypot(value.translation.width, value.translation.height)
+
+                isPressing = false
+                didStartDrag = false
+                didTriggerLongPress = false
+
+                if wasLongPress {
+                    onLongPressEnd()
+                } else if wasDrag {
+                    onScrubEnded(quadrant)
+                } else if distance < 10 {
+                    if let pending = singleTapTask {
+                        pending.cancel()
+                        singleTapTask = nil
+                        onDoubleTap()
+                    } else {
+                        singleTapTask = Task {
+                            try? await Task.sleep(for: .milliseconds(240))
+                            guard !Task.isCancelled else { return }
+                            singleTapTask = nil
+                            onSingleTap()
+                        }
+                    }
+                }
             }
     }
 }

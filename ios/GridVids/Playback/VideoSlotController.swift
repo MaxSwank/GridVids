@@ -207,7 +207,7 @@ final class VideoSlotController: Identifiable {
         activePlayer?.volume = min(max(volume, 0), 1)
     }
 
-    private func player(forQuadrant quadrant: Int?) -> AVPlayer? {
+    func player(forQuadrant quadrant: Int?) -> AVPlayer? {
         if let quadrant, let stackPlayer = stackPlayers[quadrant] {
             return stackPlayer
         }

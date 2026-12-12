@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Lightweight CoreAnimation `NSView` that displays `CGImage` video frames delivered by `MPVPlayerInstance`.
 final class PlayerContainerView: NSView {
+    private let handlerID = UUID()
     private weak var boundPlayer: MPVPlayerInstance?
 
     var hideUntilReady: Bool = false {
@@ -26,7 +27,7 @@ final class PlayerContainerView: NSView {
     }
 
     deinit {
-        boundPlayer?.setFrameHandler(nil)
+        boundPlayer?.setFrameHandler(id: handlerID, nil)
     }
 
     override func layout() {
@@ -38,7 +39,7 @@ final class PlayerContainerView: NSView {
 
     func setPlayer(_ player: MPVPlayerInstance?) {
         if boundPlayer === player { return }
-        boundPlayer?.setFrameHandler(nil)
+        boundPlayer?.setFrameHandler(id: handlerID, nil)
         boundPlayer = player
 
         if player == nil {
@@ -52,7 +53,7 @@ final class PlayerContainerView: NSView {
             if bounds.width > 10 && bounds.height > 10 {
                 player.updateRenderSize(pointsSize: bounds.size)
             }
-            player.setFrameHandler { [weak self, weak player] image in
+            player.setFrameHandler(id: handlerID) { [weak self, weak player] image in
                 guard let self, self.boundPlayer === player else { return }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)

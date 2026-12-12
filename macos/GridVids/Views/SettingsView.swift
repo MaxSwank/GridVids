@@ -53,6 +53,21 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Long Press", selection: Binding(
+                        get: { engine.longPressGestureMode },
+                        set: { engine.setLongPressGestureMode($0) }
+                    )) {
+                        ForEach(LongPressGestureMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                } header: {
+                    Text("Gestures — Long Press")
+                } footer: {
+                    Text("Click and hold any video to zoom it to full screen over 1 second. Release to snap back.")
+                }
+
+                Section {
                     Toggle("Pinch to Zoom", isOn: Binding(
                         get: { engine.isPinchToZoomEnabled },
                         set: { engine.setPinchToZoomEnabled($0) }

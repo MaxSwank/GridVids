@@ -49,6 +49,7 @@ final class GridPlaybackEngine {
     private(set) var leftSwipeGestureMode: VerticalSwipeGestureMode
     private(set) var rightSwipeGestureMode: VerticalSwipeGestureMode
     private(set) var horizontalSwipeGestureMode: HorizontalSwipeGestureMode
+    private(set) var longPressGestureMode: LongPressGestureMode
     private(set) var isPinchToZoomEnabled: Bool
     private(set) var statusMessage: String?
 
@@ -162,6 +163,7 @@ final class GridPlaybackEngine {
         self.leftSwipeGestureMode = settings.leftSwipeGestureMode
         self.rightSwipeGestureMode = settings.rightSwipeGestureMode
         self.horizontalSwipeGestureMode = settings.horizontalSwipeGestureMode
+        self.longPressGestureMode = settings.longPressGestureMode
         self.isPinchToZoomEnabled = settings.isPinchToZoomEnabled
         self.scrollState.rowOffsets = Self.initialScrollOffsets(visibleRows: initialVisibleStrips, extraStrips: 1, direction: initialDirection)
 
@@ -629,6 +631,12 @@ final class GridPlaybackEngine {
         guard mode != horizontalSwipeGestureMode else { return }
         horizontalSwipeGestureMode = mode
         settings.horizontalSwipeGestureMode = mode
+    }
+
+    func setLongPressGestureMode(_ mode: LongPressGestureMode) {
+        guard mode != longPressGestureMode else { return }
+        longPressGestureMode = mode
+        settings.longPressGestureMode = mode
     }
 
     func setPinchToZoomEnabled(_ enabled: Bool) {
