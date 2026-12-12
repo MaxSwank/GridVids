@@ -64,7 +64,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Gestures — Long Press")
                 } footer: {
-                    Text("Click and hold any video to zoom it to full screen over 1 second. Release to snap back.")
+                    Text("Click and hold any video to zoom it to full screen. Release to zoom back out.")
                 }
 
                 Section {

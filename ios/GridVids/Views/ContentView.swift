@@ -481,7 +481,7 @@ struct ContentView: View {
     private func leftSideVerticalDragGesture(in size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard engine.videoCount > 0, engine.hasActivePlayback, scrubSlotID == nil else {
+                guard engine.videoCount > 0, engine.hasActivePlayback, scrubSlotID == nil, focusedVideo == nil else {
                     return
                 }
 
@@ -615,12 +615,18 @@ struct ContentView: View {
         }
         focusDismissTask?.cancel()
         autoHideTask?.cancel()
+        dragStartValue = nil
+        activeSwipeMode = nil
+        hudHideTask?.cancel()
+        gestureHUDIcon = nil
+        gestureHUDLabel = nil
+        gestureHUDProgress = nil
         showControls = false
         focusedVideo = FocusedVideoState(slot: slot, quadrant: quadrant, originRect: originRect)
         isFocusedVideoExpanded = false
         DispatchQueue.main.async {
             guard focusedVideo != nil else { return }
-            withAnimation(.easeInOut(duration: 1.0)) {
+            withAnimation(.easeInOut(duration: 0.4)) {
                 isFocusedVideoExpanded = true
             }
         }
@@ -629,11 +635,13 @@ struct ContentView: View {
     private func dismissFocusedVideo() {
         guard focusedVideo != nil else { return }
         focusDismissTask?.cancel()
-        withAnimation(.easeOut(duration: 0.18)) {
-            isFocusedVideoExpanded = false
-        }
         focusDismissTask = Task {
-            try? await Task.sleep(for: .milliseconds(190))
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.4)) {
+                isFocusedVideoExpanded = false
+            }
+            try? await Task.sleep(for: .milliseconds(420))
             guard !Task.isCancelled else { return }
             focusedVideo = nil
         }

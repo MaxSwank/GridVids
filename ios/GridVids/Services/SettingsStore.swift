@@ -6,9 +6,7 @@ enum GridLayout: String, CaseIterable, Codable, Sendable {
     case twoByFour = "2x4"
     case threeByTwo = "3x2"
     case threeByThree = "3x3"
-    case threeBySix = "3x6"
     case fourByThree = "4x3"
-    case fourByEight = "4x8"
     case fiveByFour = "5x4"
 
     var rows: Int {
@@ -18,9 +16,7 @@ enum GridLayout: String, CaseIterable, Codable, Sendable {
         case .twoByFour: return 2
         case .threeByTwo: return 3
         case .threeByThree: return 3
-        case .threeBySix: return 3
         case .fourByThree: return 4
-        case .fourByEight: return 4
         case .fiveByFour: return 5
         }
     }
@@ -32,9 +28,7 @@ enum GridLayout: String, CaseIterable, Codable, Sendable {
         case .twoByFour: return 4
         case .threeByTwo: return 2
         case .threeByThree: return 3
-        case .threeBySix: return 6
         case .fourByThree: return 3
-        case .fourByEight: return 8
         case .fiveByFour: return 4
         }
     }
