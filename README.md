@@ -75,13 +75,66 @@ GridVids is built on a robust, asynchronous architecture designed to handle doze
 
 ## � Downloads
 
-Check out the [Releases](https://github.com/MaxSwank/GridVids/releases) page for the latest Windows installer.
+Check out the [Releases](https://github.com/MaxSwank/GridVids/releases) page for the latest **Windows** (`GridVids_Setup.exe`), **macOS** (`GridVids-<version>-macOS.zip`), and **iOS** (`GridVids-<version>-iOS.ipa`) builds.
 
-### 🛠️ Building the Installer
-If you are building from source and want to create the Windows installer:
-1. Install [Inno Setup 6+](https://jrsoftware.org/isdl.php).
-2. Run `dotnet publish -c Release -r win-x64 --self-contained true` in the root folder.
-3. Open `installer.iss` in Inno Setup and click **Compile**.
+---
+
+## 📦 Compiling & Deploying All Releases to GitHub
+
+GridVids ships for **Windows**, **macOS**, and **iOS** using [`scripts/release.sh`](scripts/release.sh) together with the GitHub Actions workflow [`.github/workflows/windows-release.yml`](.github/workflows/windows-release.yml).
+
+### One-Time Setup (on macOS)
+1. **Xcode** installed (for macOS & iOS builds)
+2. **Homebrew `mpv`** installed (for macOS `libmpv` playback):
+   ```bash
+   brew install mpv
+   ```
+3. **GitHub CLI (`gh`)** installed and authenticated:
+   ```bash
+   brew install gh
+   gh auth login
+   ```
+4. *(Optional)* **.NET 10+ SDK** if you also want to cross-compile a portable Windows `.zip` locally from macOS:
+   ```bash
+   brew install --cask dotnet-sdk
+   ```
+
+### Publishing a New Release (All 3 Platforms)
+Make sure your latest changes are committed and pushed to `main`, then run:
+
+```bash
+./scripts/release.sh v1.0.6
+```
+
+What happens automatically:
+1. **macOS (`GridVids-v1.0.6-macOS.zip`)** — Compiled in `Release` mode via `xcodebuild` from `macos/GridVids.xcodeproj` and packaged with `ditto`.
+2. **iOS (`GridVids-v1.0.6-iOS.ipa`)** — Compiled in `Release` mode via `xcodebuild` from `ios/GridVids.xcodeproj` and packaged as a sideloadable `.ipa` (pass `--sign-ios` to sign with your dev profile).
+3. **GitHub Release Created** — `scripts/release.sh` creates the GitHub Release for the tag with auto-generated release notes and uploads the macOS and iOS packages.
+4. **Windows (`GridVids_Setup.exe`)** — Publishing the release automatically triggers `.github/workflows/windows-release.yml` on a GitHub `windows-latest` runner, which builds `GridPlayer/GridVids.csproj` with .NET 10, compiles `installer.iss` with Inno Setup, and attaches `GridVids_Setup.exe` directly to the same GitHub Release.
+
+### Useful Release Script Options
+```bash
+./scripts/release.sh v1.0.6 --dry-run                 # Build locally into dist/v1.0.6/ without pushing to GitHub
+./scripts/release.sh v1.0.6 --draft                   # Create as a draft release first
+./scripts/release.sh v1.0.6 --notes "Release notes"   # Provide custom release notes
+./scripts/release.sh v1.0.6 --skip-windows            # Skip local Windows zip (GitHub Actions still builds .exe)
+./scripts/release.sh v1.0.6 --sign-ios                # Code-sign the iOS .ipa build
+```
+
+### Manually Re-running Only the Windows `.exe` Build
+To rebuild and attach `GridVids_Setup.exe` to an existing release tag via GitHub Actions:
+```bash
+gh workflow run windows-release.yml -f tag=v1.0.6
+```
+
+### 🛠️ Building the Windows Installer Locally (on Windows)
+If you are on Windows and want to compile the installer manually:
+1. Install [.NET 10 SDK](https://dotnet.microsoft.com/download) and [Inno Setup 6+](https://jrsoftware.org/isdl.php).
+2. Run:
+   ```pwsh
+   dotnet publish GridPlayer/GridVids.csproj -c Release -r win-x64 --self-contained true
+   ```
+3. Open `installer.iss` in Inno Setup and click **Compile** (outputs `Output\GridVids_Setup.exe`).
 
 ---
 
