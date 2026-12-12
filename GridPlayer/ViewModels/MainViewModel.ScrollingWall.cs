@@ -319,7 +319,7 @@ namespace GridVids.ViewModels
         private void CleanUpOffScreenScrollSlots()
         {
             double effectiveH = ContainerHeight > 100 ? ContainerHeight : 800;
-            var offScreen = ScrollSlots.Where(s => (s.CollageY + s.CollageHeight) <= 0 || s.CollageY >= effectiveH).ToList();
+            var offScreen = ScrollSlots.Where(s => !s.IsZoomed && ((s.CollageY + s.CollageHeight) <= 0 || s.CollageY >= effectiveH)).ToList();
             if (offScreen.Count > 0)
             {
                 foreach (var slot in offScreen)
@@ -349,10 +349,10 @@ namespace GridVids.ViewModels
                 }
             }
 
-            // 2. Off-screen cleanup for visible ScrollSlots
+            // 2. Off-screen cleanup for visible ScrollSlots (preserve any slot currently popped out by Long-Press Zoom)
             List<VideoSlotViewModel> offScreen = isDown
-                ? ScrollSlots.Where(s => s.IsCollageVisible && s.CollageY >= effectiveH).ToList()
-                : ScrollSlots.Where(s => s.IsCollageVisible && (s.CollageY + s.CollageHeight) <= 0).ToList();
+                ? ScrollSlots.Where(s => !s.IsZoomed && s.IsCollageVisible && s.CollageY >= effectiveH).ToList()
+                : ScrollSlots.Where(s => !s.IsZoomed && s.IsCollageVisible && (s.CollageY + s.CollageHeight) <= 0).ToList();
 
             if (offScreen.Count > 0)
             {

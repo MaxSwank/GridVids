@@ -13,7 +13,7 @@ namespace GridVids.Services
         private string _baseDir;
         private readonly Random _rng = new Random();
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> _durationCache = new();
-        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string FrameRate, string BitRate)> _metadataCache = new();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string FrameRate, string BitRate, int Width, int Height)> _metadataCache = new();
 
         public ScriptOrchestrator()
         {
@@ -160,7 +160,11 @@ namespace GridVids.Services
                 "--input-vo-keyboard=no",
                 "--cache=yes",
                 "--cache-pause=no",
-                "--vd-lavc-fast=yes"
+                "--vd-lavc-fast=yes",
+                "--dither=no",
+                "--deband=no",
+                "--interpolation=no",
+                "--tscale=nearest"
             };
 
             if (isLowRes)
@@ -174,16 +178,12 @@ namespace GridVids.Services
                     "--hwdec=no",
                     "--gpu-dumb-mode=yes",
                     "--d3d11-sync-interval=0",
-                    "--vd-lavc-threads=1",
+                    "--vd-lavc-threads=2",
                     "--vd-lavc-skiploopfilter=all",
                     "--vd-lavc-skipframe=nonref",
                     "--vf=fps=15",
                     "--framedrop=decoder+vo",
                     "--video-sync=desync",
-                    "--dither=no",
-                    "--deband=no",
-                    "--interpolation=no",
-                    "--tscale=nearest",
                     "--hr-seek=no",
                     "--demuxer-max-bytes=16MiB",
                     "--demuxer-max-back-bytes=4MiB",
@@ -202,10 +202,10 @@ namespace GridVids.Services
                     "--demuxer-seekable-cache=yes",
                     "--video-reversal-buffer=128MiB",
                     "--audio-reversal-buffer=32MiB",
-                    "--video-sync=display-resample",
+                    "--video-sync=desync",
+                    "--framedrop=vo",
                     "--vd-lavc-threads=2",
-                    "--hr-seek=yes",
-                    "--hr-seek-framedrop=no"
+                    "--hr-seek=no"
                 });
             }
 
@@ -305,7 +305,7 @@ namespace GridVids.Services
             return 0;
         }
 
-        public (string FrameRate, string BitRate) GetVideoMetadata(string videoPath)
+        public (string FrameRate, string BitRate, int Width, int Height) GetVideoMetadata(string videoPath)
         {
             if (_metadataCache.TryGetValue(videoPath, out var cached))
             {
@@ -314,17 +314,17 @@ namespace GridVids.Services
 
             string mpvPath = GetMpvBinaryPath();
             string? dir = Path.GetDirectoryName(mpvPath);
-            if (dir == null) return ("", "");
+            if (dir == null) return ("", "", 0, 0);
 
             string ffprobeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "ffprobe.exe" : "ffprobe";
             string ffprobePath = Path.Combine(dir, ffprobeName);
 
-            if (!File.Exists(ffprobePath)) return ("", "");
+            if (!File.Exists(ffprobePath)) return ("", "", 0, 0);
 
             var psi = new ProcessStartInfo
             {
                 FileName = ffprobePath,
-                Arguments = $"-v error -select_streams v:0 -show_entries stream=r_frame_rate -show_entries format=bit_rate -of default=noprint_wrappers=1:nokey=1 \"{videoPath}\"",
+                Arguments = $"-v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -show_entries format=bit_rate -of default=noprint_wrappers=1:nokey=1 \"{videoPath}\"",
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 CreateNoWindow = true
@@ -333,47 +333,55 @@ namespace GridVids.Services
             try
             {
                 using var proc = Process.Start(psi);
-                if (proc == null) return ("", "");
+                if (proc == null) return ("", "", 0, 0);
 
                 string output = proc.StandardOutput.ReadToEnd();
                 proc.WaitForExit();
 
                 var lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                int width = 0;
+                int height = 0;
                 string frameRate = "";
                 string bitRate = "";
 
-                if (lines.Length > 0)
+                if (lines.Length >= 2)
                 {
-                    string[] frParts = lines[0].Split('/');
+                    int.TryParse(lines[0].Trim(), out width);
+                    int.TryParse(lines[1].Trim(), out height);
+                }
+
+                if (lines.Length >= 3)
+                {
+                    string[] frParts = lines[2].Split('/');
                     if (frParts.Length == 2 && double.TryParse(frParts[0], out double num) && double.TryParse(frParts[1], out double den) && den != 0)
                     {
                         frameRate = Math.Round(num / den, 2).ToString() + " fps";
                     }
                     else
                     {
-                        frameRate = lines[0] + " fps";
+                        frameRate = lines[2] + " fps";
                     }
                 }
 
-                if (lines.Length > 1)
+                if (lines.Length >= 4)
                 {
-                    if (double.TryParse(lines[1], out double br))
+                    if (double.TryParse(lines[3], out double br))
                     {
                         bitRate = Math.Round(br / 1000.0) + " kbps";
                     }
                     else
                     {
-                        bitRate = lines[1] + " kbps";
+                        bitRate = lines[3] + " kbps";
                     }
                 }
 
-                var result = (frameRate, bitRate);
+                var result = (frameRate, bitRate, width, height);
                 _metadataCache[videoPath] = result;
                 return result;
             }
             catch
             {
-                return ("", "");
+                return ("", "", 0, 0);
             }
         }
     }

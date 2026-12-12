@@ -31,10 +31,6 @@ namespace GridVids.ViewModels
         public System.Diagnostics.Process? CurrentProcess { get; set; }
         public string CurrentVideoPath { get; set; } = string.Empty;
 
-        public bool IsHovered { get; set; }
-        public DateTime HoverStartTime { get; set; }
-        public bool HasTriggeredHover { get; set; }
-
         [ObservableProperty]
         private string _fileName = string.Empty;
 
@@ -43,6 +39,10 @@ namespace GridVids.ViewModels
 
         [ObservableProperty]
         private string _bitRate = string.Empty;
+
+        public int VideoWidth { get; set; }
+        public int VideoHeight { get; set; }
+        public bool IsZoomed { get; set; }
 
         [ObservableProperty]
         private bool _showMetadataOverlay;
@@ -105,7 +105,6 @@ namespace GridVids.ViewModels
                 FileName = System.IO.Path.GetFileName(newVideoPath);
                 FrameRate = string.Empty;
                 BitRate = string.Empty;
-                HasTriggeredHover = false;
                 BoomerangStartTime = DateTime.UtcNow;
                 BoomerangPhase = 0;
             });
@@ -122,6 +121,12 @@ namespace GridVids.ViewModels
                         {
                             FrameRate = meta.FrameRate;
                             BitRate = meta.BitRate;
+                            VideoWidth = meta.Width;
+                            VideoHeight = meta.Height;
+                            if (ShowMetadataOverlay)
+                            {
+                                SendMetadataOsd(true);
+                            }
                         }
                     });
                 });
@@ -168,14 +173,12 @@ namespace GridVids.ViewModels
         {
             if (ShowMetadataOverlay == show) return;
 
-            if (show)
-            {
-                if (HasTriggeredHover) return;
-                HasTriggeredHover = true;
-            }
-
             ShowMetadataOverlay = show;
+            SendMetadataOsd(show);
+        }
 
+        private void SendMetadataOsd(bool show)
+        {
             if (CurrentProcess != null && !CurrentProcess.HasExited)
             {
                 try
@@ -184,7 +187,6 @@ namespace GridVids.ViewModels
                     {
                         // Styling for mpv OSD using ASS tags: 
                         // an7: Top-Left, fs18: Font size, bord1: border, b1: Bold
-                        // We use double backslashes for the ASS tags in the string.
                         string safeName = FileName.Replace("\\", "\\\\").Replace("\"", "\\\"");
                         string text = $"File: {safeName} FPS: {FrameRate} Bitrate: {BitRate}";
                         var cmd = new { command = new object[] { "show-text", text, 1000000 } };

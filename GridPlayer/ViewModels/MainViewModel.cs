@@ -61,6 +61,7 @@ namespace GridVids.ViewModels
             _boomerangDelay = settings.BoomerangDelay > 0 ? settings.BoomerangDelay : 10.0;
             _stackDelay = settings.StackDelay > 0 ? settings.StackDelay : 2.0;
             _isAutoHideEnabled = settings.IsAutoHideEnabled;
+            _isLongPressZoomEnabled = settings.IsLongPressZoomEnabled;
             _isDebugEnabled = settings.IsDebugEnabled;
             ShouldAutoPlayOnStart = settings.IsPlaying;
 
@@ -261,6 +262,7 @@ namespace GridVids.ViewModels
                 ScrollSpeed = ScrollSpeed,
                 SelectedScrollDirection = SelectedScrollDirection,
                 IsAutoHideEnabled = IsAutoHideEnabled,
+                IsLongPressZoomEnabled = IsLongPressZoomEnabled,
                 IsDebugEnabled = IsDebugEnabled,
                 IsPlaying = ShouldAutoPlayOnStart
             };
@@ -402,6 +404,18 @@ namespace GridVids.ViewModels
         }
 
         [ObservableProperty]
+        private bool _isLongPressZoomEnabled = true;
+
+        partial void OnIsLongPressZoomEnabledChanged(bool value)
+        {
+            SaveSettings();
+            if (!value)
+            {
+                ForceCancelZoom();
+            }
+        }
+
+        [ObservableProperty]
         private bool _isVideoPlaying = false;
 
         public bool ShouldAutoPlayOnStart { get; private set; } = true;
@@ -443,6 +457,7 @@ namespace GridVids.ViewModels
 
         private void StopPlaybackOnly()
         {
+            ForceCancelZoom();
             _swapTimer?.Stop();
             _randomizeTimer?.Stop();
             _stackTimer?.Stop();
@@ -466,6 +481,8 @@ namespace GridVids.ViewModels
 
         public void CleanupAllProcesses()
         {
+            ForceCancelZoom();
+            DestroyZoomPopupWindow();
             _swapTimer?.Stop();
             _randomizeTimer?.Stop();
             _stackTimer?.Stop();
@@ -632,6 +649,16 @@ namespace GridVids.ViewModels
             SaveSettings();
             OnPropertyChanged(nameof(DebugActiveSlotsCount));
             OnPropertyChanged(nameof(DebugRecycledBatchCount));
+            SyncDebugMetadataOverlays();
+        }
+
+        public void SyncDebugMetadataOverlays()
+        {
+            foreach (var slot in VideoSlots.Concat(StackSlots).Concat(ScrollSlots))
+            {
+                bool shouldShow = IsDebugEnabled && !slot.IsZoomed && slot.IsEffectiveVisible && !string.IsNullOrEmpty(slot.FileName);
+                slot.UpdateOverlay(shouldShow);
+            }
         }
 
         public int DebugActiveSlotsCount

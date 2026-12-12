@@ -115,8 +115,8 @@ namespace GridVids.Controls
         {
             EnsureClassRegistered();
 
-            // WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN
-            uint style = 0x40000000 | 0x10000000 | 0x02000000;
+            // WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS
+            uint style = 0x40000000 | 0x10000000 | 0x02000000 | 0x04000000;
 
             IntPtr hWnd = CreateWindowEx(
                 0,

@@ -66,10 +66,10 @@ public partial class MainWindow : Window
                 UpdateFullScreenState();
                 UpdateDebugPopupPosition();
 
-                    if (!string.IsNullOrWhiteSpace(vm.VideoPath) && vm.ShouldAutoPlayOnStart)
-                    {
-                        await vm.Play();
-                    }
+                if (!string.IsNullOrWhiteSpace(vm.VideoPath) && vm.ShouldAutoPlayOnStart)
+                {
+                    await vm.Play();
+                }
             }
         };
 
@@ -148,6 +148,12 @@ public partial class MainWindow : Window
     private Point _lastMousePosition;
     private DateTime _lastMoveTime = DateTime.Now;
 
+    // Long-Press Zoom State
+    private VideoSlotViewModel? _pressedSlot;
+    private DateTime _pressStartTime;
+    private bool _wasLeftButtonDown = false;
+    private const double LongPressThresholdMs = 250.0;
+
     // Auto-Hide Configuration
     private const double InactivityThresholdSeconds = 2.0;
 
@@ -183,7 +189,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            // 2. Metadata Hover Logic (3 second delay)
+            // 2. Find slot under cursor (for Long-Press Zoom) and sync Frame Rate/Bit Rate overlays strictly to Debug mode
             IntPtr hoveredHwnd = Win32Interop.WindowFromPoint(lpPoint);
             VideoSlotViewModel? hoveredSlot = null;
 
@@ -202,33 +208,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            foreach (var slot in vm.VideoSlots.Concat(vm.StackSlots).Concat(vm.ScrollSlots))
-            {
-                if (slot == hoveredSlot)
-                {
-                    if (!slot.IsHovered)
-                    {
-                        if (moved)
-                        {
-                            slot.IsHovered = true;
-                            slot.HoverStartTime = DateTime.Now;
-                        }
-                    }
-                    else if (!slot.ShowMetadataOverlay && (DateTime.Now - slot.HoverStartTime).TotalSeconds >= 0.5)
-                    {
-                        slot.UpdateOverlay(true);
-                    }
-                    else if (slot.ShowMetadataOverlay && (DateTime.Now - slot.HoverStartTime).TotalSeconds >= 5.5)
-                    {
-                        slot.UpdateOverlay(false);
-                    }
-                }
-                else if (slot.IsHovered)
-                {
-                    slot.IsHovered = false;
-                    slot.UpdateOverlay(false);
-                }
-            }
+            vm.SyncDebugMetadataOverlays();
 
             // 3. Auto-Hide & Settings Bar Hover Detection
             var controlBar = this.FindControl<Control>("ControlBar");
@@ -355,6 +335,63 @@ public partial class MainWindow : Window
                     }
                 }
             }
+            // 5. Long-Press Zoom tracking (press & hold >= 250ms on a video, snap back on release)
+            double videoAreaTop = (vm.IsControlBarVisible && controlBarBottom > 0) ? controlBarBottom : 0;
+            bool isClickingChrome = vm.IsControlBarVisible && clientPoint.Y <= videoAreaTop;
+            bool isLeftButtonDown = Win32Interop.IsLeftMouseButtonDown();
+            if (isLeftButtonDown)
+            {
+                if (!_wasLeftButtonDown)
+                {
+                    if (vm.IsLongPressZoomEnabled && vm.IsVideoPlaying && !isClickingChrome && hoveredSlot != null)
+                    {
+                        _pressedSlot = hoveredSlot;
+                        _pressStartTime = DateTime.UtcNow;
+                    }
+                    else
+                    {
+                        _pressedSlot = null;
+                    }
+                }
+                else if (_pressedSlot != null && !vm.IsSlotCurrentlyZoomed && vm.IsLongPressZoomEnabled)
+                {
+                    if ((DateTime.UtcNow - _pressStartTime).TotalMilliseconds >= LongPressThresholdMs)
+                    {
+                        IntPtr ownerHwnd = this.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+                        if (ownerHwnd != IntPtr.Zero &&
+                            Win32Interop.GetWindowRect(_pressedSlot.WindowHandle, out Win32Interop.RECT slotScreenRect))
+                        {
+                            var containerTopLeft = this.PointToScreen(new Point(0, videoAreaTop));
+                            var containerBottomRight = this.PointToScreen(new Point(this.Bounds.Width, this.Bounds.Height));
+
+                            double srcScreenX = slotScreenRect.Left;
+                            double srcScreenY = slotScreenRect.Top;
+                            double srcPxW = Math.Max(1.0, slotScreenRect.Right - slotScreenRect.Left);
+                            double srcPxH = Math.Max(1.0, slotScreenRect.Bottom - slotScreenRect.Top);
+
+                            double contScreenX = containerTopLeft.X;
+                            double contScreenY = containerTopLeft.Y;
+                            double contPxW = Math.Max(srcPxW, containerBottomRight.X - containerTopLeft.X);
+                            double contPxH = Math.Max(srcPxH, containerBottomRight.Y - containerTopLeft.Y);
+
+                            vm.BeginLongPressZoom(
+                                _pressedSlot,
+                                ownerHwnd,
+                                srcScreenX, srcScreenY, srcPxW, srcPxH,
+                                contScreenX, contScreenY, contPxW, contPxH);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                _pressedSlot = null;
+                if (vm.IsSlotCurrentlyZoomed)
+                {
+                    vm.EndLongPressZoom();
+                }
+            }
+            _wasLeftButtonDown = isLeftButtonDown;
         }
     }
 

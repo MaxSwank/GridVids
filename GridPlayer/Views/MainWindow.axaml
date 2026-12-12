@@ -275,6 +275,7 @@
                         <CheckBox Content="Random Start" IsChecked="{Binding IsRandomStartEnabled}" VerticalAlignment="Center"/>
                         <CheckBox Content="Slo-mo" IsChecked="{Binding IsSloMoEnabled}" VerticalAlignment="Center"/>
                         <CheckBox Content="Auto-Hide" IsChecked="{Binding IsAutoHideEnabled}" VerticalAlignment="Center"/>
+                        <CheckBox Content="Long-Press Zoom" IsChecked="{Binding IsLongPressZoomEnabled}" VerticalAlignment="Center"/>
                         <Rectangle Width="1" Height="16" Fill="#444446" Margin="2,0"/>
                         <CheckBox Content="Debug" IsChecked="{Binding IsDebugEnabled}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#38bdf8"/>
                     </StackPanel>
