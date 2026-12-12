@@ -523,11 +523,6 @@ struct ContentView: View {
                         let base = dragStartValue ?? engine.scrollSpeed
                         let clamped = min(max(base + deltaFraction * 280.0, 20.0), 300.0)
                         engine.setScrollSpeed(clamped)
-                        showGestureHUD(
-                            icon: "gauge.medium",
-                            label: "Speed \(Int(clamped.rounded()))",
-                            progress: (clamped - 20.0) / 280.0
-                        )
                     case .volume:
                         if dragStartValue == nil {
                             dragStartValue = engine.isMuted ? 0.0 : Double(engine.volume)
