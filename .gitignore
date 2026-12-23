@@ -17,3 +17,6 @@ GridPlayer/Binaries/win-x64/installer/mpv-icon.ico
 /Binaries/win-x64/Program.runtimeconfig.json
 /Binaries/win-x64/Program.deps.json
 /dist/
+ios/.build
+ios/.bsp/
+ios/xtool/

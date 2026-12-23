@@ -1,0 +1,4 @@
+version: 1
+bundleID: com.gridvids.ios
+infoPath: xtool-Info.plist
+iconPath: GridVids/Assets.xcassets/AppIcon.appiconset/AppIcon.png
